@@ -53,8 +53,8 @@ export const SPOTS = Object.fromEntries(
 /** 구역 라벨 위치 (논리 좌표) */
 export const ZONES: { label: string; x: number; y: number }[] = [
   { label: '개인 책상', x: 14, y: 58 },
-  { label: '회의 공간', x: 322, y: 58 },
-  { label: '검수 공간', x: 322, y: 184 },
+  { label: '회의 공간', x: 322, y: 155 },
+  { label: '검수 공간', x: 322, y: 267 },
   { label: '휴게 공간', x: 20, y: 200 },
 ]
 
