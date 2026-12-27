@@ -40,7 +40,7 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
         if (cancelled) return scene.destroy()
         const canvas = scene.app.canvas
         canvas.setAttribute('role', 'img')
-        canvas.setAttribute('aria-label', '사옥 장면. 같은 정보는 직원 목록에서 확인할 수 있습니다.')
+        canvas.setAttribute('aria-label', '사옥 장면. 직원별 상태는 바로 아래 목록에 있습니다.')
         canvas.className = 'pixel block h-full w-full'
         hostRef.current?.appendChild(canvas)
         sceneRef.current = scene
@@ -76,6 +76,24 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
         data-scale={scale}
       >
         <div ref={hostRef} className="h-full w-full" />
+        <ul className="sr-only">
+          {STAFF.map((s) => {
+            const st = snap.staff[s.id]
+            return (
+              <li key={s.id}>
+                {s.title}: {STATUS_META[st.status].label}
+                {st.task ? `, ${st.task}` : ''}
+                {st.sessions.length > 1 ? `, 세션 ${st.sessions.length}개` : ''}
+              </li>
+            )
+          })}
+          {mainBusy && (
+            <li>
+              메인 세션: {STATUS_META[snap.main.status].label}
+              {snap.main.task ? `, ${snap.main.task}` : ''}
+            </li>
+          )}
+        </ul>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-[11px] font-semibold">
           {!compact &&
             ZONES.map((z) => (
