@@ -32,7 +32,8 @@ export function usePlayback(end: number, start: number, autoplay: boolean): Play
       const dt = Math.min(0.1, (ts - prev) / 1000)
       prev = ts
       exact.current += dt * speed * MINUTES_PER_SECOND
-      if (exact.current > end) {
+      // 마지막 1분도 다른 분과 같은 길이로 보여준 뒤 되감는다
+      if (exact.current >= end + 1) {
         exact.current = 0
         setJump((j) => j + 1)
       }
