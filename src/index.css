@@ -1,0 +1,32 @@
+@import 'tailwindcss';
+
+/* 디자인 토큰. 상태색은 src/assets/palette.ts와 같은 값을 쓴다. */
+@theme {
+  --color-bg: #0c1712;
+  --color-stage: #0a140f;
+  --color-panel: #13211a;
+  --color-panel2: #192b21;
+  --color-line: #2c4636;
+  --color-line2: #3d5e4a;
+  --color-text: #eef6e8;
+  --color-sub: #a9c0ae;
+  --color-dim: #8aa693;
+  --color-leaf: #aded84;
+  --color-wood: #c89b6a;
+  --color-cream: #f1e6c8;
+  --font-sans: Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pixel {
+  image-rendering: pixelated;
+}
