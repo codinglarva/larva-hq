@@ -94,6 +94,7 @@ export class OfficeScene {
   private bench = layer(36, 100, 378, 176)
   private fx = layer(OFFICE_W, OFFICE_H)
   private boardGlow!: Sprite
+  private glowTextures = new Map<string, Texture>()
   private reviewGlow!: Sprite
 
   async init(): Promise<void> {
@@ -196,6 +197,13 @@ export class OfficeScene {
     for (const s of STAFF) retarget(s.id, this.actors[s.id], placeOf(snap.staff[s.id]), instant || first || this.reducedMotion)
   }
 
+  /** 색마다 한 번만 만든다. 상태가 바뀔 때마다 새로 만들면 재생이 돌수록 쌓인다. */
+  private glowTexture(color: string): Texture {
+    let tex = this.glowTextures.get(color)
+    if (!tex) this.glowTextures.set(color, (tex = Texture.from(createGlow(30, color))))
+    return tex
+  }
+
   private frame = (ticker: Ticker): void => {
     const snap = this.snap
     if (!snap) return
@@ -240,7 +248,7 @@ export class OfficeScene {
       glow.visible = !!color
       if (color && glow.label !== color) {
         glow.label = color
-        glow.texture = Texture.from(createGlow(30, color))
+        glow.texture = this.glowTexture(color)
       }
       const blink = st.status === 'error' ? 3 : st.status === 'waiting' ? 2 : 0
       glow.alpha = blink && Math.floor(t * blink) % 2 === 0 ? 0.5 : 1
