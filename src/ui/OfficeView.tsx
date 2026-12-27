@@ -71,7 +71,7 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
         </p>
       )}
       <div
-        className="relative shadow-[0_0_0_2px_#23382c]"
+        className="relative flex-none shadow-[0_0_0_2px_#23382c]"
         style={{ width: OFFICE_W * scale, height: OFFICE_H * scale, visibility: phase === 'ready' ? 'visible' : 'hidden' }}
         data-scale={scale}
       >
@@ -113,7 +113,7 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
                 className={`absolute flex -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded ${
                   compact ? '' : 'border border-line2 bg-bg px-1.5 py-0.5'
                 }`}
-                style={{ left: (spot.x - spot.dir * 12) * scale, top: (spot.y - 10) * scale }}
+                style={{ left: (spot.x - spot.dir * 12) * scale, top: (spot.y - 24) * scale }}
               >
                 <i className="size-[7px] rounded-xs" style={{ background: meta.color }} />
                 {!compact && s.short}
