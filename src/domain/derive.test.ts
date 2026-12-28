@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEMO_EVENTS } from '../data/demoEvents'
 import { DEMO_PROJECTS } from '../data/demoProjects'
-import { attentionRoles, formatClock, formatDuration, headerStats, placeOf, snapshot, workSummary } from './derive'
+import { NO_FILTER, attentionRoles, filterLog, formatClock, formatDuration, headerStats, placeOf, snapshot, workSummary } from './derive'
 import type { SessionEvent } from './types'
 
 const at = (t: number) => snapshot(DEMO_EVENTS, DEMO_PROJECTS, t)
@@ -127,5 +127,31 @@ describe('formatDuration', () => {
     expect(formatDuration(59.9)).toBe('59분')
     expect(formatDuration(60)).toBe('1시간')
     expect(formatDuration(65)).toBe('1시간 5분')
+  })
+})
+
+describe('filterLog', () => {
+  const past = at(132).past
+
+  it('필터가 없으면 모든 기록을 최근 순으로 준다', () => {
+    const rows = filterLog(past, NO_FILTER)
+    expect(rows).toHaveLength(past.length)
+    expect(rows[0].t).toBe(124)
+    expect(rows.at(-1)?.t).toBe(1)
+  })
+
+  it('직원·상태·프로젝트 조건을 함께 건다', () => {
+    const rows = filterLog(past, { who: 'verifier', status: 'working', project: 'apt-flow' })
+    expect(rows.map((e) => e.t)).toEqual([82, 36])
+  })
+
+  it('메인 세션은 역할 없는 기록만 고른다', () => {
+    const rows = filterLog(past, { ...NO_FILTER, who: 'main' })
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((e) => e.role === null)).toBe(true)
+  })
+
+  it('맞는 기록이 없으면 빈 목록이다', () => {
+    expect(filterLog(past, { who: 'reviewer', status: 'error', project: 'all' })).toEqual([])
   })
 })
