@@ -44,3 +44,13 @@ body {
   padding-right: 24px;
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
+
+/* 마우스로는 옆으로 밀 수 없으니 줄을 바꿔 모두 보이게 한다 */
+@media (hover: hover) {
+  .scroll-x {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-right: 0;
+    mask-image: none;
+  }
+}
