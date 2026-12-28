@@ -137,9 +137,18 @@ export interface LogFilter {
 
 export const NO_FILTER: LogFilter = { who: 'all', status: 'all', project: 'all' }
 
-/** 근무일지에 보여줄 기록. 최근 것이 먼저다. */
+/**
+ * 근무일지에 보여줄 기록. 최근 것이 먼저다.
+ * 세션 종료처럼 프로젝트가 빠진 기록은 그 세션의 직전 프로젝트를 이어받는다.
+ */
 export function filterLog(past: SessionEvent[], f: LogFilter): SessionEvent[] {
+  const last = new Map<string, string>()
   return past
+    .map((e) => {
+      if (e.project) last.set(e.session, e.project)
+      const project = e.project ?? (e.role ? last.get(e.session) : undefined)
+      return project === e.project ? e : { ...e, project }
+    })
     .filter(
       (e) =>
         (f.who === 'all' || (f.who === 'main' ? e.role === null : e.role === f.who)) &&

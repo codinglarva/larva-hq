@@ -151,6 +151,12 @@ describe('filterLog', () => {
     expect(rows.every((e) => e.role === null)).toBe(true)
   })
 
+  it('프로젝트 없이 끝난 세션 기록은 그 세션의 프로젝트로 걸러진다', () => {
+    const rows = filterLog(past, { who: 'verifier', status: 'idle', project: 'larva-hq' })
+    expect(rows.map((e) => [e.t, e.session])).toEqual([[56, 'verifier-b']])
+    expect(filterLog(past, { who: 'verifier', status: 'idle', project: 'apt-flow' }).map((e) => e.t)).toEqual([124])
+  })
+
   it('맞는 기록이 없으면 빈 목록이다', () => {
     expect(filterLog(past, { who: 'reviewer', status: 'error', project: 'all' })).toEqual([])
   })
