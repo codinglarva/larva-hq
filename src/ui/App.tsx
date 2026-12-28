@@ -28,7 +28,7 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
         <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums">{formatClock(play.now)}</span>
         {source.demo && <span className="whitespace-nowrap text-xs text-sub">데모 데이터</span>}
       </header>
-      <OfficeView snap={snap} now={play.now} jump={play.jump} speed={play.speed} reducedMotion={reducedMotion} />
+      <OfficeView snap={snap} now={play.now} jump={play.jump} speed={play.speed} playing={play.playing} reducedMotion={reducedMotion} />
       {source.demo && (
         <footer className="flex h-12 flex-none items-center gap-2 border-t border-line bg-panel px-4">
           <button type="button" className={`${BUTTON} w-20`} onClick={play.toggle}>

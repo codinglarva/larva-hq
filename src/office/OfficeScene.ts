@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Texture, type Ticker } from 'pixi.js'
-import { BOARD_RECT, OFFICE_H, OFFICE_W, SPOTS } from '../assets/layout'
+import { BOARD_RECT, OFFICE_H, OFFICE_W, PARTITION_SPANS, PARTITION_X, SPOTS } from '../assets/layout'
 import { SPRITE_H, SPRITE_W, STAFF, type RoleId } from '../assets/staff'
 import { placeOf } from '../domain/derive'
 import type { Snapshot, Status } from '../domain/types'
@@ -80,6 +80,8 @@ export class OfficeScene {
   speed = 1
   /** 데모 시각(분). 벽시계에 쓴다. */
   clock = 0
+  /** true면 걷던 직원이 그 자리에 멈춘다(일시정지) */
+  paused = false
   /** true면 움직임을 멈추고 이동은 바로 배치한다 */
   reducedMotion = false
 
@@ -154,6 +156,13 @@ export class OfficeScene {
     benchSprite.zIndex = 203
     this.world.addChild(tableSprite, benchSprite)
 
+    // 칸막이는 낮은 가림막이라, 그 뒤(위쪽)를 걷는 직원 앞에 그린다
+    for (const [y, h] of PARTITION_SPANS) {
+      const wall = new Graphics().rect(PARTITION_X - 1, y, 2, h).fill('#5d4027').rect(PARTITION_X - 1, y, 1, h).fill('#8A6240')
+      wall.zIndex = y + h
+      this.world.addChild(wall)
+    }
+
     this.buildLighting()
     this.app.ticker.add(this.frame)
   }
@@ -219,7 +228,7 @@ export class OfficeScene {
     STAFF.forEach((s, i) => {
       const st = snap.staff[s.id]
       const a = this.actors[s.id]
-      stepActor(s.id, a, WALK_SPEED * dt * Math.max(1, this.speed * 0.75))
+      if (!this.paused) stepActor(s.id, a, WALK_SPEED * dt * Math.max(1, this.speed * 0.75))
       if (a.place === 'review' && !a.moving) reviewing = true
       const sleepy = s.id === 'reviewer' && st.status === 'idle' && !a.moving
 

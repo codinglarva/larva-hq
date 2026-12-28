@@ -22,6 +22,11 @@ export const AISLE_X = 306
 export const LANES = [107, 206, AISLE_X]
 /** 책상 구역과 회의·검수 공간을 가르는 칸막이. DOOR_Y 높이에만 트여 있다. */
 export const PARTITION_X = 311
+/** 칸막이가 서 있는 구간 [y, 높이]. paintBackground의 칸막이와 같은 자리다. */
+export const PARTITION_SPANS: [number, number][] = [
+  [60, 104],
+  [196, 84],
+]
 export const DOOR_Y = 180
 /** 회의·검수 공간 안쪽 세로 통로 */
 export const ROOM_LANE_X = 322
