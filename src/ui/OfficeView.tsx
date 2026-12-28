@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BOARD_RECT, OFFICE_H, OFFICE_W, ZONES } from '../assets/layout'
 import { STATUS_META } from '../assets/palette'
 import { STAFF, type RoleId } from '../assets/staff'
+import { attentionRoles } from '../domain/derive'
 import type { Snapshot } from '../domain/types'
 import { OfficeScene } from '../office/OfficeScene'
 
@@ -33,6 +34,8 @@ interface Props {
   /** false면 걷던 직원도 멈춘다 */
   playing: boolean
   reducedMotion: boolean
+  selected: RoleId | null
+  onSelect: (id: RoleId | null) => void
 }
 
 const TAG_H = 22
@@ -64,7 +67,7 @@ function placeTags(scene: OfficeScene, tags: Partial<Record<RoleId, HTMLSpanElem
   }
 }
 
-export function OfficeView({ snap, now, jump, speed, playing, reducedMotion }: Props) {
+export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
@@ -113,6 +116,13 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion }: P
   }, [phase, snap, now, speed, jump, playing])
 
   const compact = scale < 2
+  const alerts = attentionRoles(snap).filter((id) => id !== selected).slice(0, 2)
+  const pick = (e: React.MouseEvent<HTMLDivElement>): RoleId | null => {
+    const scene = sceneRef.current
+    if (!scene) return null
+    const box = e.currentTarget.getBoundingClientRect()
+    return scene.actorAt((e.clientX - box.left) / scale, (e.clientY - box.top) / scale)
+  }
   const mainBusy = snap.main.status !== 'idle'
 
   return (
@@ -122,12 +132,43 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion }: P
           {phase === 'loading' ? '사옥 불러오는 중…' : '사옥을 불러오지 못했습니다. 새로고침해 주세요.'}
         </p>
       )}
+      {alerts.length > 0 && (
+        <div className="absolute left-1/2 top-2.5 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
+          {alerts.map((id) => {
+            const st = snap.staff[id]
+            const meta = STATUS_META[st.status]
+            return (
+              <button
+                key={id}
+                type="button"
+                className="flex max-w-full items-center gap-2 whitespace-nowrap rounded border bg-bg px-3 py-1.5 text-[13px] font-semibold"
+                style={{ color: meta.color, borderColor: meta.color }}
+                onClick={() => onSelect(id)}
+              >
+                {STAFF.find((s) => s.id === id)!.title} · {meta.label}
+                {st.task && <span className="truncate font-medium text-text">{st.task}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div
         className="relative flex-none shadow-[0_0_0_2px_#23382c]"
         style={{ width: OFFICE_W * scale, height: OFFICE_H * scale, visibility: phase === 'ready' ? 'visible' : 'hidden' }}
         data-scale={scale}
       >
-        <div ref={hostRef} className="h-full w-full" />
+        {/* 마우스·터치용 지름길. 같은 선택을 옆 직원 목록의 버튼으로도 할 수 있다. */}
+        <div
+          ref={hostRef}
+          className="h-full w-full"
+          onClick={(e) => {
+            const id = pick(e)
+            if (id) onSelect(id)
+          }}
+          onMouseMove={(e) => {
+            e.currentTarget.style.cursor = pick(e) ? 'pointer' : ''
+          }}
+        />
         <ul className="sr-only">
           {STAFF.map((s) => {
             const st = snap.staff[s.id]
@@ -165,7 +206,7 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion }: P
                   tagRefs.current[s.id] = el
                 }}
                 className={`absolute flex -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded ${
-                  compact ? '' : 'border border-line2 bg-bg px-1.5 py-0.5'
+                  compact ? (selected === s.id ? 'outline-2 outline-offset-2 outline-leaf' : '') : `border bg-bg px-1.5 py-0.5 ${selected === s.id ? 'border-leaf' : 'border-line2'}`
                 }`}
               >
                 <i className="size-[7px] rounded-xs" style={{ background: meta.color }} />

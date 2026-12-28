@@ -128,7 +128,7 @@ export class OfficeScene {
       const canvas = document.createElement('canvas')
       canvas.width = LARVA_W
       canvas.height = LARVA_H
-      const ctx = canvas.getContext('2d')
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
       if (!ctx) throw new Error('2D 캔버스를 만들 수 없습니다')
       const texture = pixelTexture(canvas)
       const node = new Container()
@@ -283,6 +283,29 @@ export class OfficeScene {
     }
     this.fx.texture.source.update()
     this.onFrame?.()
+  }
+
+  /**
+   * 논리 좌표 (x, y)에서 보이는 직원. 위에 그려진 직원부터 스프라이트의 불투명 픽셀을 확인하고,
+   * 픽셀이 없으면 몸 둘레의 넉넉한 상자로 고른다.
+   */
+  actorAt(x: number, y: number): RoleId | null {
+    // 그리는 순서(y, 같으면 직원 순번)의 반대
+    const front = STAFF.map((s) => s.id).reverse().sort((p, q) => this.actors[q].y - this.actors[p].y)
+    const px = Math.floor(x)
+    const py = Math.floor(y)
+    for (const id of front) {
+      const a = this.actors[id]
+      const dx = px - Math.round(a.x)
+      const lx = a.dir === 1 ? dx + 18 : -dx - 1 + 18
+      const ly = py - Math.round(a.y) + 25
+      if (lx < 0 || ly < 0 || lx >= LARVA_W || ly >= LARVA_H) continue
+      if (this.larvae[id].ctx.getImageData(lx, ly, 1, 1).data[3] > 0) return id
+    }
+    return front.find((id) => {
+      const a = this.actors[id]
+      return Math.abs(x - (a.x + a.dir * 6)) <= 20 && y >= a.y - 26 && y <= a.y + 4
+    }) ?? null
   }
 
   destroy(): void {

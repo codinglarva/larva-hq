@@ -1,7 +1,10 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { RoleId } from '../assets/staff'
 import { demoSource, type OfficeSource } from '../data/source'
-import { formatClock, snapshot } from '../domain/derive'
+import { formatClock, headerStats, snapshot } from '../domain/derive'
+import { HeaderStats } from './HeaderStats'
 import { OfficeView } from './OfficeView'
+import { SidePanel } from './SidePanel'
 import { usePlayback } from './usePlayback'
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -13,22 +16,75 @@ function readQuery(end: number) {
   return { start: Number.isFinite(t) ? Math.min(Math.max(t, 0), end) : 0, paused: q.has('pause') }
 }
 
+/* 옆 패널은 1320px부터 사옥과 나란히 놓인다. 사옥 2배(960px)와 패널(320px)이 함께 들어가는 폭이다. */
 const BUTTON = 'h-8 whitespace-nowrap rounded border border-line2 bg-panel2 px-3 text-sm hover:border-leaf'
 
 export function App({ source = demoSource }: { source?: OfficeSource }) {
   const query = useMemo(() => readQuery(source.end), [source.end])
   const play = usePlayback(source.end, query.start, !query.paused && !reducedMotion)
   const snap = useMemo(() => snapshot(source.events, source.projects, play.now), [source, play.now])
+  const stats = useMemo(() => headerStats(snap), [snap])
+  const [selected, setSelected] = useState<RoleId | null>(null)
+  // 좁은 화면에서는 옆 패널이 사옥 위에 겹쳐 열린다
+  const [drawer, setDrawer] = useState(false)
+  const panelOpen = drawer || selected !== null
+  // 직원을 고르면 패널도 열어 둔다. 그래야 "직원 목록"으로 돌아갔을 때 목록이 남는다.
+  const select = (id: RoleId | null) => {
+    setSelected(id)
+    if (id) setDrawer(true)
+  }
+  const closePanel = () => {
+    setSelected(null)
+    setDrawer(false)
+  }
+
+  useEffect(() => {
+    if (!panelOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (selected) setSelected(null)
+      else setDrawer(false)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [panelOpen, selected])
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 flex-none items-center gap-3 border-b border-line bg-panel px-4">
+      <header className="flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-2">
         <h1 className="whitespace-nowrap text-lg font-bold">Larva HQ</h1>
         <span className="hidden whitespace-nowrap text-xs text-sub sm:inline">CodingLarva Studio 관제실</span>
-        <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums">{formatClock(play.now)}</span>
-        {source.demo && <span className="whitespace-nowrap text-xs text-sub">데모 데이터</span>}
+        {/* 좁은 화면에서는 통계가 둘째 줄로 내려간다 */}
+        <div className="order-last w-full sm:order-none sm:ml-auto sm:w-auto">
+          <HeaderStats stats={stats} />
+        </div>
+        <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums sm:ml-0">{formatClock(play.now)}</span>
+        {source.demo && <span className="hidden whitespace-nowrap text-xs text-sub sm:inline">데모 데이터</span>}
+        <button type="button" className={`${BUTTON} min-[1320px]:hidden`} aria-expanded={panelOpen} aria-controls="side-panel" onClick={() => (panelOpen ? closePanel() : setDrawer(true))}>
+          직원
+        </button>
       </header>
-      <OfficeView snap={snap} now={play.now} jump={play.jump} speed={play.speed} playing={play.playing} reducedMotion={reducedMotion} />
+      <div className="relative flex min-h-0 flex-1">
+        <OfficeView
+          snap={snap}
+          now={play.now}
+          jump={play.jump}
+          speed={play.speed}
+          playing={play.playing}
+          reducedMotion={reducedMotion}
+          selected={selected}
+          onSelect={select}
+        />
+        <aside
+          id="side-panel"
+          aria-label="직원 목록과 상세"
+          className={`z-20 w-80 flex-none overflow-y-auto border-l border-line bg-panel max-[1320px]:absolute max-[1320px]:inset-y-0 max-[1320px]:right-0 max-[1320px]:max-w-full ${
+            panelOpen ? '' : 'max-[1320px]:hidden'
+          }`}
+        >
+          <SidePanel snap={snap} now={play.now} projects={source.projects} selected={selected} onSelect={select} />
+        </aside>
+      </div>
       {source.demo && (
         <footer className="flex h-12 flex-none items-center gap-2 border-t border-line bg-panel px-4">
           <button type="button" className={`${BUTTON} w-20`} onClick={play.toggle}>
