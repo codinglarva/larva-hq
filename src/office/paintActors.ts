@@ -97,9 +97,7 @@ export function paintBubble(R: Rect, a: Actor, status: Status, t: number, idx: n
   }
 }
 
-const STARS = [[36, 13], [63, 15], [130, 13], [151, 12], [224, 13], [251, 15]]
-
-/** 생활감: 벽시계 바늘, 창밖 별, 서버랙 LED, 커피 김. clock은 데모 시각(분). */
+/** 생활감: 벽시계 바늘, 서버랙 LED, 커피 김. clock은 데모 시각(분). */
 export function paintAmbient(R: Rect, t: number, clock: number): void {
   const m = 9 * 60 + clock
   const ha = (m / 720) * 2 * Math.PI
@@ -107,7 +105,6 @@ export function paintAmbient(R: Rect, t: number, clock: number): void {
   for (let i = 1; i <= 4; i++) R(451 + Math.round(Math.sin(ma) * i), 19 - Math.round(Math.cos(ma) * i), 1, 1, '#16251D')
   for (let i = 1; i <= 2; i++) R(451 + Math.round(Math.sin(ha) * i), 19 - Math.round(Math.cos(ha) * i), 1, 1, '#B3312F')
   R(451, 19, 1, 1, '#16251D')
-  STARS.forEach(([x, y], i) => (t * 0.5 + i * 0.37) % 1 < 0.5 && R(x, y, 1, 1, '#F4FFE8'))
   for (let i = 0; i < 6; i++) {
     const k = ((t * (1.5 + (i % 3)) + i * 1.3) | 0) % 4
     R(322, 18 + i * 6, 1, 1, k ? '#ADED84' : '#2B4C39')

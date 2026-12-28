@@ -11,7 +11,7 @@ function Chips<T extends string>({ label, value, options, onChange }: { label: s
   return (
     <div className="flex items-center gap-2" role="group" aria-label={`${label} 필터`}>
       <span className="w-14 flex-none text-xs text-sub">{label}</span>
-      <div className="flex min-w-0 gap-1.5 overflow-x-auto pb-1">
+      <div className="scroll-x flex min-w-0 gap-1.5 py-0.5">
         {options.map((o) => (
           <button
             key={o.value}
@@ -52,7 +52,8 @@ export function LogView({ snap, now, projects }: Props) {
       <p className="mb-4 text-sub">{formatClock(now)}까지의 기록</p>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="min-w-0" aria-label="기록">
-          <div className="mb-3 flex flex-col gap-1.5">
+          {/* 기록을 내려 읽는 동안에도 필터는 위에 남는다. 좁은 화면에서는 자리를 많이 차지해 같이 흘려보낸다. */}
+          <div className="mb-3 flex flex-col gap-1.5 bg-bg py-2 md:sticky md:top-0 md:z-10">
             <Chips
               label="직원"
               value={filter.who}
@@ -105,7 +106,7 @@ export function LogView({ snap, now, projects }: Props) {
             </p>
           )}
         </section>
-        <section className="rounded-md border border-line bg-panel p-4" aria-label="직원별 집계">
+        <section className="rounded-md border border-line bg-panel p-4 lg:sticky lg:top-0" aria-label="직원별 집계">
           <h3 className="mb-2 text-xs font-semibold text-dim">직원별 집계</h3>
           <ul>
             {STAFF.map((s) => {

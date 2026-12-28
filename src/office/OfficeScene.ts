@@ -3,6 +3,7 @@ import { BOARD_RECT, OFFICE_H, OFFICE_W, PARTITION_SPANS, PARTITION_X, SPOTS } f
 import { SPRITE_H, SPRITE_W, STAFF, type RoleId } from '../assets/staff'
 import { placeOf } from '../domain/derive'
 import type { Snapshot, Status } from '../domain/types'
+import { WINDOW_XS, WINDOW_Y, daylight, paintSky } from './daylight'
 import { WALK_SPEED, createActor, retarget, stepActor, type Actor } from './actors'
 import { LARVA_H, LARVA_W, paintAmbient, paintBubble, paintLarva } from './paintActors'
 import { paintBackground } from './paintBackground'
@@ -80,6 +81,8 @@ export class OfficeScene {
   speed = 1
   /** 데모 시각(분). 벽시계에 쓴다. */
   clock = 0
+  /** 창밖과 조명에 쓰는 하루 중 시각(자정부터 센 분) */
+  minuteOfDay = 9 * 60
   /** true면 걷던 직원이 그 자리에 멈춘다(일시정지) */
   paused = false
   /** true면 움직임을 멈추고 이동은 바로 배치한다 */
@@ -95,6 +98,11 @@ export class OfficeScene {
   private deskLamps: Sprite[] = []
   private bench = layer(36, 100, 378, 176)
   private fx = layer(OFFICE_W, OFFICE_H)
+  private sky = layer(232, 26, WINDOW_XS[0], WINDOW_Y)
+  private dim = new Sprite(Texture.WHITE)
+  private beams = new Graphics()
+  private beamKey = -1
+  private warmGlows: Sprite[] = []
   private boardGlow!: Sprite
   private glowTextures = new Map<string, Texture>()
   private reviewGlow!: Sprite
@@ -114,7 +122,9 @@ export class OfficeScene {
     const bg = createPainted(OFFICE_W, OFFICE_H)
     paintBackground(bg.R)
     this.world.sortableChildren = true
-    this.app.stage.addChild(new Sprite(pixelTexture(bg.canvas)), this.world, new Sprite(this.fx.texture))
+    const skySprite = new Sprite(this.sky.texture)
+    skySprite.position.set(WINDOW_XS[0], WINDOW_Y)
+    this.app.stage.addChild(new Sprite(pixelTexture(bg.canvas)), skySprite, this.world, new Sprite(this.fx.texture))
 
     STAFF.forEach((s, i) => {
       const spot = SPOTS[s.id].desk
@@ -169,8 +179,10 @@ export class OfficeScene {
 
   /** 전체를 살짝 어둡게 누른 뒤 조명 번짐을 더한다. 전등갓은 조명 위에 선명하게 남긴다. */
   private buildLighting(): void {
-    const dim = new Graphics().rect(0, 0, OFFICE_W, OFFICE_H).fill('#b9c4c8')
+    const dim = this.dim
+    dim.setSize(OFFICE_W, OFFICE_H)
     dim.blendMode = 'multiply'
+    this.beams.blendMode = 'add'
     const glow = (x: number, y: number, r: number, color: string) => {
       const s = new Sprite(Texture.from(createGlow(r, color)))
       s.anchor.set(0.5)
@@ -178,9 +190,10 @@ export class OfficeScene {
       s.blendMode = 'add'
       return s
     }
-    this.light.addChild(dim)
-    this.deskLamps = LAMPS.slice(0, 3).map((x) => glow(x, 96, 70, '#ffcf8a26'))
-    this.light.addChild(...this.deskLamps, glow(26, 222, 34, '#ffcf8a30'), glow(394, 108, 78, '#ffcf8a2e'), glow(130, 236, 90, '#ffcf8a24'))
+    this.light.addChild(dim, this.beams)
+    this.deskLamps = LAMPS.slice(0, 3).map((x) => glow(x, 96, 70, '#ffcf8a3a'))
+    this.warmGlows = [glow(26, 222, 34, '#ffcf8a48'), glow(394, 108, 78, '#ffcf8a44'), glow(130, 236, 90, '#ffcf8a36')]
+    this.light.addChild(...this.deskLamps, ...this.warmGlows)
     this.reviewGlow = glow(395, 228, 70, '#fff0b84a')
     this.boardGlow = glow(382, 24, 50, '#aded8426')
     this.light.addChild(this.reviewGlow, this.boardGlow)
@@ -211,6 +224,38 @@ export class OfficeScene {
     let tex = this.glowTextures.get(color)
     if (!tex) this.glowTextures.set(color, (tex = Texture.from(createGlow(30, color))))
     return tex
+  }
+
+  /** 창밖 풍경, 실내 밝기, 창으로 드는 빛, 전등 세기를 시각에 맞춘다. */
+  private paintDaylight(t: number, reviewing: boolean): void {
+    const minute = this.minuteOfDay
+    const d = daylight(minute)
+    const skyKey = `${Math.floor(minute)}:${Math.floor(t * 2)}`
+    if (this.sky.key !== skyKey) {
+      this.sky.key = skyKey
+      paintSky(this.sky.painted.R, minute, t)
+      this.sky.texture.source.update()
+    }
+
+    this.dim.tint = d.ambient
+    this.reviewGlow.alpha = (reviewing ? 1 : 0.35) * (0.5 + 0.5 * d.lamp)
+    for (const lamp of this.deskLamps) lamp.alpha = d.lamp * (0.9 + 0.1 * Math.sin(t * 0.9))
+    for (const g of this.warmGlows) g.alpha = d.lamp
+
+    if (this.beamKey === Math.floor(minute)) return
+    this.beamKey = Math.floor(minute)
+    // 해가 낮을수록 빛이 길게 눕고, 오전에는 오른쪽으로 오후에는 왼쪽으로 기운다
+    const body = d.sun ?? d.moon
+    const lean = body ? Math.round((0.5 - body.x) * 70) : 0
+    const reach = body ? Math.round(26 + (1 - body.up) * 34) : 30
+    this.beams.clear()
+    for (const wx of WINDOW_XS) {
+      for (const [inset, alpha] of [[0, 0.5], [3, 1]] as const) {
+        this.beams
+          .poly([wx + inset, 54, wx + 44 - inset, 54, wx + 44 - inset + lean, 54 + reach - inset, wx + inset + lean, 54 + reach - inset])
+          .fill({ color: d.beam, alpha: d.beamAlpha * alpha * 0.5 })
+      }
+    }
   }
 
   private frame = (ticker: Ticker): void => {
@@ -270,8 +315,7 @@ export class OfficeScene {
       paintReviewBench(this.bench.painted.R, t, reviewing)
       this.bench.texture.source.update()
     }
-    this.reviewGlow.alpha = reviewing ? 1 : 0.35
-    for (const lamp of this.deskLamps) lamp.alpha = 0.9 + 0.1 * Math.sin(t * 0.9)
+    this.paintDaylight(t, reviewing)
 
     const busy = snap.main.status !== 'idle'
     this.boardGlow.visible = busy
