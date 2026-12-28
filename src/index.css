@@ -30,3 +30,27 @@ body {
 .pixel {
   image-rendering: pixelated;
 }
+
+/* 스크롤 막대는 얇게, 화면 톤에 맞춘다 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line2) transparent;
+}
+
+/* 가로로 넘기는 칩 줄. 막대 대신 오른쪽 끝을 흐리게 해 더 있음을 알린다. */
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-right: 24px;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+/* 마우스로는 옆으로 밀 수 없으니 줄을 바꿔 모두 보이게 한다 */
+@media (hover: hover) {
+  .scroll-x {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-right: 0;
+    mask-image: none;
+  }
+}

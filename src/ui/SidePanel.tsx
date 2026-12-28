@@ -1,36 +1,15 @@
 import { useMemo } from 'react'
-import { STAFF, SPRITE_H, SPRITE_W, type RoleId } from '../assets/staff'
+import { STAFF, type RoleId } from '../assets/staff'
 import { formatClock, formatDuration, placeOf, workSummary } from '../domain/derive'
-import { STAGES, type Place, type Project, type Snapshot, type Stage } from '../domain/types'
+import type { Place, Project, Snapshot } from '../domain/types'
+import { Sprite } from './Sprite'
+import { StageSteps } from './StageSteps'
 import { StatusLabel } from './StatusLabel'
 
 const PLACE_LABEL: Record<Place, string> = { desk: '개인 책상', lounge: '휴게 공간', meeting: '회의 공간', review: '검수 공간' }
 const SECTION = 'border-b border-line px-4 py-3.5'
 const HEADING = 'mb-2 text-xs font-semibold text-dim'
 const ROW = 'flex w-full items-center gap-2.5 rounded px-2 py-2 text-left'
-
-function Sprite({ id, scale }: { id: RoleId; scale: number }) {
-  const s = STAFF.find((x) => x.id === id)!
-  return <img src={s.sprite} alt="" className="pixel flex-none" width={SPRITE_W * scale} height={SPRITE_H * scale} />
-}
-
-function StageSteps({ stage }: { stage: Stage }) {
-  const at = STAGES.indexOf(stage)
-  return (
-    <ol className="mt-1.5 flex gap-1" aria-label={`작업 단계: ${stage}`}>
-      {STAGES.map((name, i) => (
-        <li
-          key={name}
-          className={`flex-1 rounded-xs py-0.5 text-center text-[11px] ${
-            i === at ? 'bg-leaf font-semibold text-bg' : i < at ? 'bg-line2 text-text' : 'bg-panel2 text-dim'
-          }`}
-        >
-          {name}
-        </li>
-      ))}
-    </ol>
-  )
-}
 
 function Timeline({ items }: { items: { key: string; time: number; status: Snapshot['main']['status']; project: string | null; task: string }[] }) {
   return (
@@ -131,7 +110,11 @@ function StaffDetail({ snap, now, projects, id, onSelect }: Omit<Props, 'selecte
           <dt className="text-sub">담당 프로젝트</dt>
           <dd className="min-w-0">
             {projectName(st.project) ?? '없음'}
-            {stage && <StageSteps stage={stage} />}
+            {stage && (
+              <div className="mt-1.5">
+                <StageSteps stage={stage} />
+              </div>
+            )}
           </dd>
           <dt className="text-sub">{st.status === 'idle' ? '대기 시간' : '실행 시간'}</dt>
           <dd className="tabular-nums">

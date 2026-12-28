@@ -3,7 +3,9 @@ import type { RoleId } from '../assets/staff'
 import { demoSource, type OfficeSource } from '../data/source'
 import { formatClock, headerStats, snapshot } from '../domain/derive'
 import { HeaderStats } from './HeaderStats'
+import { LogView } from './LogView'
 import { OfficeView } from './OfficeView'
+import { ProjectsView } from './ProjectsView'
 import { SidePanel } from './SidePanel'
 import { usePlayback } from './usePlayback'
 
@@ -17,6 +19,13 @@ function readQuery(end: number) {
 }
 
 /* 옆 패널은 1320px부터 사옥과 나란히 놓인다. 사옥 2배(960px)와 패널(320px)이 함께 들어가는 폭이다. */
+type View = 'office' | 'projects' | 'log'
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'office', label: '사옥' },
+  { id: 'projects', label: '프로젝트' },
+  { id: 'log', label: '근무일지' },
+]
+
 const BUTTON = 'h-8 whitespace-nowrap rounded border border-line2 bg-panel2 px-3 text-sm hover:border-leaf'
 
 export function App({ source = demoSource }: { source?: OfficeSource }) {
@@ -24,14 +33,18 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
   const play = usePlayback(source.end, query.start, !query.paused && !reducedMotion)
   const snap = useMemo(() => snapshot(source.events, source.projects, play.now), [source, play.now])
   const stats = useMemo(() => headerStats(snap), [snap])
+  const [view, setView] = useState<View>('office')
   const [selected, setSelected] = useState<RoleId | null>(null)
   // 좁은 화면에서는 옆 패널이 사옥 위에 겹쳐 열린다
   const [drawer, setDrawer] = useState(false)
-  const panelOpen = drawer || selected !== null
+  const panelOpen = view === 'office' && (drawer || selected !== null)
   // 직원을 고르면 패널도 열어 둔다. 그래야 "직원 목록"으로 돌아갔을 때 목록이 남는다.
   const select = (id: RoleId | null) => {
     setSelected(id)
-    if (id) setDrawer(true)
+    if (id) {
+      setDrawer(true)
+      setView('office')
+    }
   }
   const closePanel = () => {
     setSelected(null)
@@ -53,18 +66,37 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
     <div className="flex h-dvh flex-col">
       <header className="flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-2">
         <h1 className="whitespace-nowrap text-lg font-bold">Larva HQ</h1>
-        <span className="hidden whitespace-nowrap text-xs text-sub sm:inline">CodingLarva Studio 관제실</span>
+        <span className="hidden whitespace-nowrap text-xs text-sub xl:inline">CodingLarva Studio 관제실</span>
+        {/* 좁은 화면에서는 화면 전환이 맨 아래 줄로 내려간다 */}
+        <nav aria-label="화면" className="order-last flex w-full gap-1 sm:order-none sm:w-auto">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-current={view === v.id ? 'page' : undefined}
+              className={`h-8 flex-1 whitespace-nowrap rounded px-3 text-sm sm:flex-none ${
+                view === v.id ? 'bg-panel2 font-semibold text-leaf' : 'text-sub hover:text-text'
+              }`}
+              onClick={() => setView(v.id)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </nav>
         {/* 좁은 화면에서는 통계가 둘째 줄로 내려간다 */}
-        <div className="order-last w-full sm:order-none sm:ml-auto sm:w-auto">
+        <div className="w-full max-sm:order-3 sm:ml-auto sm:w-auto">
           <HeaderStats stats={stats} />
         </div>
         <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums sm:ml-0">{formatClock(play.now)}</span>
         {source.demo && <span className="hidden whitespace-nowrap text-xs text-sub sm:inline">데모 데이터</span>}
-        <button type="button" className={`${BUTTON} min-[1320px]:hidden`} aria-expanded={panelOpen} aria-controls="side-panel" onClick={() => (panelOpen ? closePanel() : setDrawer(true))}>
+        <button type="button" className={`${BUTTON} min-[1320px]:hidden ${view === 'office' ? '' : 'invisible'}`} aria-expanded={panelOpen} aria-controls="side-panel" onClick={() => (panelOpen ? closePanel() : setDrawer(true))}>
           직원
         </button>
       </header>
-      <div className="relative flex min-h-0 flex-1">
+      {view === 'projects' && <ProjectsView snap={snap} projects={source.projects} onSelect={select} />}
+      {view === 'log' && <LogView snap={snap} now={play.now} projects={source.projects} />}
+      {/* 사옥은 다른 화면을 볼 때도 살려 둔다. 돌아왔을 때 직원이 걷던 자리에서 이어진다. */}
+      <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
         <OfficeView
           snap={snap}
           now={play.now}

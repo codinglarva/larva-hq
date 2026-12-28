@@ -128,6 +128,36 @@ export function attentionRoles(snap: Snapshot): RoleId[] {
   )
 }
 
+export interface LogFilter {
+  /** 'main'은 역할 없이 메인 세션이 직접 한 일 */
+  who: RoleId | 'main' | 'all'
+  status: Status | 'all'
+  project: string | 'all'
+}
+
+export const NO_FILTER: LogFilter = { who: 'all', status: 'all', project: 'all' }
+
+/**
+ * 근무일지에 보여줄 기록. 최근 것이 먼저다.
+ * 세션 종료처럼 프로젝트가 빠진 기록은 그 세션의 직전 프로젝트를 이어받는다.
+ */
+export function filterLog(past: SessionEvent[], f: LogFilter): SessionEvent[] {
+  const last = new Map<string, string>()
+  return past
+    .map((e) => {
+      if (e.project) last.set(e.session, e.project)
+      const project = e.project ?? (e.role ? last.get(e.session) : undefined)
+      return project === e.project ? e : { ...e, project }
+    })
+    .filter(
+      (e) =>
+        (f.who === 'all' || (f.who === 'main' ? e.role === null : e.role === f.who)) &&
+        (f.status === 'all' || e.status === f.status) &&
+        (f.project === 'all' || e.project === f.project),
+    )
+    .reverse()
+}
+
 /** 분을 "1시간 5분" 꼴로 */
 export function formatDuration(minutes: number): string {
   const m = Math.max(0, Math.floor(minutes))

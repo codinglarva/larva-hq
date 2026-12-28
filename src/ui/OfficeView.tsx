@@ -67,6 +67,14 @@ function placeTags(scene: OfficeScene, tags: Partial<Record<RoleId, HTMLSpanElem
   }
 }
 
+/** 데모가 시작하는 시각(09:00) */
+const DAY_START = 9 * 60
+/** ?sky=19:30 으로 창밖과 조명을 다른 시각으로 미리 볼 수 있다. */
+const SKY_PREVIEW = (() => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(new URLSearchParams(location.search).get('sky') ?? '')
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+})()
+
 export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -109,6 +117,7 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
     const scene = sceneRef.current
     if (phase !== 'ready' || !scene) return
     scene.clock = now
+    scene.minuteOfDay = SKY_PREVIEW ?? DAY_START + now
     scene.speed = speed
     scene.paused = !playing
     scene.update(snap, lastJump.current !== jump)

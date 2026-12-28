@@ -16,10 +16,8 @@ export function paintBackground(R2: Rect) {
   // wall
   R2(0,0,OFFICE_W,52,'#1E3A2B');for(let x=0;x<OFFICE_W;x+=24)R2(x,0,1,46,'#193225');R2(0,0,OFFICE_W,3,'#142A1F');
   R2(0,44,OFFICE_W,2,'#2B4C39');R2(0,46,OFFICE_W,6,'#6E4B2E');R2(0,46,OFFICE_W,1,'#8A6240');R2(0,52,OFFICE_W,2,'#7c5a3a');
-  // windows (dusk)
-  for(const wx of [30,124,218]){R2(wx-2,8,48,30,'#0E1C15');R2(wx,10,44,26,'#33566B');R2(wx,10,44,9,'#2A4660');R2(wx,26,44,6,'#C98E6A');R2(wx,22,44,4,'#7E7A86');R2(wx,32,44,4,'#E9B77E');
-    R2(wx+21,10,2,26,'#0E1C15');R2(wx,22,44,1,'#0E1C15');R2(wx-3,36,50,3,'#8A6240');
-    R2(wx+6,13,1,1,'#F4FFE8');R2(wx+33,15,1,1,'#F4FFE8');R2(wx+27,12,1,1,'#cfe3ee');}
+  // 창틀. 유리 안쪽 풍경은 시각에 따라 daylight.ts가 그린다.
+  for(const wx of [30,124,218]){R2(wx-2,8,48,30,'#0E1C15');R2(wx-3,36,50,3,'#8A6240');}
   // studio sign frame
   R2(280,10,20,24,'#6E4B2E');R2(282,12,16,20,'#F1E6C8');R2(286,22,3,5,'#88BD6A');R2(289,20,3,7,'#AFD882');R2(292,17,4,10,'#C6EC99');R2(294,19,1,2,'#16251D');
   // whiteboard (meeting)
