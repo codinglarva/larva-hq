@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BOARD_RECT, OFFICE_H, OFFICE_W, SPOTS, ZONES } from '../assets/layout'
+import { BOARD_RECT, OFFICE_H, OFFICE_W, ZONES } from '../assets/layout'
 import { STATUS_META } from '../assets/palette'
-import { STAFF } from '../assets/staff'
-import { placeOf } from '../domain/derive'
+import { STAFF, type RoleId } from '../assets/staff'
 import type { Snapshot } from '../domain/types'
 import { OfficeScene } from '../office/OfficeScene'
 
@@ -24,12 +23,57 @@ function useIntegerScale(ref: React.RefObject<HTMLElement | null>): number {
   return scale
 }
 
-export function OfficeView({ snap }: { snap: Snapshot }) {
+interface Props {
+  snap: Snapshot
+  /** 데모 시각(분) */
+  now: number
+  /** 값이 바뀌면 직원을 걷게 하지 않고 바로 배치한다 */
+  jump: number
+  speed: number
+  /** false면 걷던 직원도 멈춘다 */
+  playing: boolean
+  reducedMotion: boolean
+}
+
+const TAG_H = 22
+/** 밝은 바닥 위에서도 구역 이름이 읽히게 하는 어두운 테두리 */
+const ZONE_SHADOW = '0 0 2px #0a1912, 0 0 2px #0a1912, 0 1px 3px #0a1912'
+
+/** 이름표를 직원 위치에 붙인다. 서로 겹치면 위로 비켜 놓는다. 매 프레임 불리므로 React를 거치지 않는다. */
+function placeTags(scene: OfficeScene, tags: Partial<Record<RoleId, HTMLSpanElement | null>>, scale: number): void {
+  const placed: { x: number; y: number; w: number }[] = []
+  const order = [...STAFF].sort((p, q) => scene.actors[q.id].y - scene.actors[p.id].y)
+  for (const s of order) {
+    const el = tags[s.id]
+    if (!el) continue
+    const a = scene.actors[s.id]
+    let x = Math.round(a.x - a.dir * 12) * scale
+    let y = (Math.round(a.y) - 24) * scale
+    const w = el.offsetWidth
+    // 긴 이름표가 머리 위 말풍선을 덮지 않게 말풍선 반대쪽으로 민다
+    if (a.dir === 1) x = Math.min(x, (Math.round(a.x) + 6) * scale - w / 2)
+    else x = Math.max(x, (Math.round(a.x) - 5) * scale + w / 2)
+    for (let k = 0; k < 4; k++) {
+      const hit = placed.find((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 2 && Math.abs(p.y - y) < TAG_H)
+      if (!hit) break
+      y = hit.y - TAG_H - 1
+    }
+    placed.push({ x, y, w })
+    el.style.left = `${x}px`
+    el.style.top = `${y}px`
+  }
+}
+
+export function OfficeView({ snap, now, jump, speed, playing, reducedMotion }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
   const [phase, setPhase] = useState<Phase>('loading')
   const scale = useIntegerScale(stageRef)
+  const tagRefs = useRef<Partial<Record<RoleId, HTMLSpanElement | null>>>({})
+  const scaleRef = useRef(scale)
+  scaleRef.current = scale
+  const lastJump = useRef(jump)
 
   useEffect(() => {
     const scene = new OfficeScene()
@@ -44,6 +88,8 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
         canvas.className = 'pixel block h-full w-full'
         hostRef.current?.appendChild(canvas)
         sceneRef.current = scene
+        scene.reducedMotion = reducedMotion
+        scene.onFrame = () => placeTags(scene, tagRefs.current, scaleRef.current)
         setPhase('ready')
       })
       .catch(() => !cancelled && setPhase('error'))
@@ -54,11 +100,17 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
         scene.destroy()
       }
     }
-  }, [])
+  }, [reducedMotion])
 
   useEffect(() => {
-    if (phase === 'ready') sceneRef.current?.update(snap)
-  }, [phase, snap])
+    const scene = sceneRef.current
+    if (phase !== 'ready' || !scene) return
+    scene.clock = now
+    scene.speed = speed
+    scene.paused = !playing
+    scene.update(snap, lastJump.current !== jump)
+    lastJump.current = jump
+  }, [phase, snap, now, speed, jump, playing])
 
   const compact = scale < 2
   const mainBusy = snap.main.status !== 'idle'
@@ -97,23 +149,24 @@ export function OfficeView({ snap }: { snap: Snapshot }) {
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-[11px] font-semibold">
           {!compact &&
             ZONES.map((z) => (
-              <span key={z.label} className="absolute whitespace-nowrap text-cream/80" style={{ left: z.x * scale, top: z.y * scale + 3 }}>
+              <span key={z.label} className="absolute whitespace-nowrap text-cream" style={{ left: z.x * scale, top: z.y * scale + 3, textShadow: ZONE_SHADOW }}>
                 {z.label}
               </span>
             ))}
           {STAFF.map((s) => {
             const st = snap.staff[s.id]
-            const spot = SPOTS[s.id][placeOf(st)]
             const meta = STATUS_META[st.status]
             const urgent = st.status === 'error' || st.status === 'waiting'
             return (
               <span
                 key={s.id}
                 data-tag={s.id}
+                ref={(el) => {
+                  tagRefs.current[s.id] = el
+                }}
                 className={`absolute flex -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded ${
                   compact ? '' : 'border border-line2 bg-bg px-1.5 py-0.5'
                 }`}
-                style={{ left: (spot.x - spot.dir * 12) * scale, top: (spot.y - 24) * scale }}
               >
                 <i className="size-[7px] rounded-xs" style={{ background: meta.color }} />
                 {!compact && s.short}

@@ -1,8 +1,10 @@
-import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js'
-import { BOARD_RECT, OFFICE_H, OFFICE_W, SPOTS } from '../assets/layout'
+import { Application, Container, Graphics, Sprite, Texture, type Ticker } from 'pixi.js'
+import { BOARD_RECT, OFFICE_H, OFFICE_W, PARTITION_SPANS, PARTITION_X, SPOTS } from '../assets/layout'
 import { SPRITE_H, SPRITE_W, STAFF, type RoleId } from '../assets/staff'
 import { placeOf } from '../domain/derive'
 import type { Snapshot, Status } from '../domain/types'
+import { WALK_SPEED, createActor, retarget, stepActor, type Actor } from './actors'
+import { LARVA_H, LARVA_W, paintAmbient, paintBubble, paintLarva } from './paintActors'
 import { paintBackground } from './paintBackground'
 import { paintDesk, paintMeetingTable, paintReviewBench } from './paintFurniture'
 import { createGlow, createPainted, type Painted } from './painter'
@@ -17,10 +19,12 @@ const LAMPS = [86, 180, 274, 394]
 const DESK_GLOW: Partial<Record<Status, string>> = {
   working: '#8fe07a30',
   done: '#f3d38c38',
-  error: '#ff5a5a30',
+  error: '#ff5a5a40',
   review: '#9bdcf630',
-  waiting: '#ffb86b30',
+  waiting: '#ffb86b40',
 }
+/** 가구 화면은 이 주기(1초당 장수)로만 다시 그린다 */
+const FURNITURE_FPS = 12
 
 function pixelTexture(canvas: HTMLCanvasElement): Texture {
   const tex = Texture.from(canvas)
@@ -43,16 +47,23 @@ function loadSprite(url: string): Promise<HTMLCanvasElement> {
   })
 }
 
-export interface ActorPosition {
-  x: number
-  y: number
-  dir: 1 | -1
-}
-
-interface Desk {
+/** 필요할 때만 다시 그리는 작은 그림 */
+interface Layer {
   painted: Painted
   texture: Texture
   key: string
+}
+
+function layer(w: number, h: number, ox = 0, oy = 0): Layer {
+  const painted = createPainted(w, h, ox, oy)
+  return { painted, texture: pixelTexture(painted.canvas), key: '' }
+}
+
+interface Larva {
+  node: Container
+  ctx: CanvasRenderingContext2D
+  texture: Texture
+  img: HTMLCanvasElement
 }
 
 /**
@@ -61,16 +72,32 @@ interface Desk {
  */
 export class OfficeScene {
   readonly app = new Application()
+  /** 직원별 현재 위치. 이름표를 붙일 때 읽는다. */
+  readonly actors = Object.fromEntries(STAFF.map((s) => [s.id, createActor(s.id)])) as Record<RoleId, Actor>
+  /** 한 프레임을 그린 뒤 불린다 */
+  onFrame: (() => void) | null = null
+  /** 재생 배속. 걷는 속도에 반영한다. */
+  speed = 1
+  /** 데모 시각(분). 벽시계에 쓴다. */
+  clock = 0
+  /** true면 걷던 직원이 그 자리에 멈춘다(일시정지) */
+  paused = false
+  /** true면 움직임을 멈추고 이동은 바로 배치한다 */
+  reducedMotion = false
+
+  private snap: Snapshot | null = null
+  private t = 0
   private world = new Container()
   private light = new Container()
-  private larvae = {} as Record<RoleId, Container>
-  private desks = {} as Record<RoleId, Desk>
+  private larvae = {} as Record<RoleId, Larva>
+  private desks = {} as Record<RoleId, Layer>
   private deskGlow = {} as Record<RoleId, Sprite>
-  private boardFrame = new Graphics()
+  private deskLamps: Sprite[] = []
+  private bench = layer(36, 100, 378, 176)
+  private fx = layer(OFFICE_W, OFFICE_H)
   private boardGlow!: Sprite
+  private glowTextures = new Map<string, Texture>()
   private reviewGlow!: Sprite
-  private bench!: Desk
-  private positions = {} as Record<RoleId, ActorPosition>
 
   async init(): Promise<void> {
     await this.app.init({
@@ -86,28 +113,31 @@ export class OfficeScene {
 
     const bg = createPainted(OFFICE_W, OFFICE_H)
     paintBackground(bg.R)
-    this.app.stage.addChild(new Sprite(pixelTexture(bg.canvas)))
-
     this.world.sortableChildren = true
-    this.app.stage.addChild(this.world, this.boardFrame)
+    this.app.stage.addChild(new Sprite(pixelTexture(bg.canvas)), this.world, new Sprite(this.fx.texture))
 
     STAFF.forEach((s, i) => {
       const spot = SPOTS[s.id].desk
       const dx = spot.x + 13
-      const painted = createPainted(DESK_W, DESK_H, dx - DESK_OX, spot.y - DESK_OY)
-      const texture = pixelTexture(painted.canvas)
-      const desk = new Sprite(texture)
-      desk.position.set(dx - DESK_OX, spot.y - DESK_OY)
-      desk.zIndex = spot.y - 1
-      this.desks[s.id] = { painted, texture, key: '' }
+      const desk = layer(DESK_W, DESK_H, dx - DESK_OX, spot.y - DESK_OY)
+      const deskSprite = new Sprite(desk.texture)
+      deskSprite.position.set(dx - DESK_OX, spot.y - DESK_OY)
+      deskSprite.zIndex = spot.y - 1
+      this.desks[s.id] = desk
 
-      const larva = new Container()
+      const canvas = document.createElement('canvas')
+      canvas.width = LARVA_W
+      canvas.height = LARVA_H
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('2D 캔버스를 만들 수 없습니다')
+      const texture = pixelTexture(canvas)
+      const node = new Container()
       const shadow = new Graphics().rect(-14, -1, 30, 3).rect(-11, 2, 24, 1).fill({ color: 0x000000, alpha: 0.2 })
-      const body = new Sprite(pixelTexture(sprites[i]))
-      body.position.set(-17, -23)
-      larva.addChild(shadow, body)
-      this.larvae[s.id] = larva
-      this.world.addChild(desk, larva)
+      const body = new Sprite(texture)
+      body.position.set(-18, -25)
+      node.addChild(shadow, body)
+      this.larvae[s.id] = { node, ctx, texture, img: sprites[i] }
+      this.world.addChild(deskSprite, node)
 
       const glow = new Sprite(Texture.WHITE)
       glow.anchor.set(0.5)
@@ -121,14 +151,20 @@ export class OfficeScene {
     const tableSprite = new Sprite(pixelTexture(table.canvas))
     tableSprite.position.set(378, 70)
     tableSprite.zIndex = 150
-    const benchPainted = createPainted(36, 100, 378, 176)
-    this.bench = { painted: benchPainted, texture: pixelTexture(benchPainted.canvas), key: '' }
     const benchSprite = new Sprite(this.bench.texture)
     benchSprite.position.set(378, 176)
     benchSprite.zIndex = 203
     this.world.addChild(tableSprite, benchSprite)
 
+    // 칸막이는 낮은 가림막이라, 그 뒤(위쪽)를 걷는 직원 앞에 그린다
+    for (const [y, h] of PARTITION_SPANS) {
+      const wall = new Graphics().rect(PARTITION_X - 1, y, 2, h).fill('#5d4027').rect(PARTITION_X - 1, y, 1, h).fill('#8A6240')
+      wall.zIndex = y + h
+      this.world.addChild(wall)
+    }
+
     this.buildLighting()
+    this.app.ticker.add(this.frame)
   }
 
   /** 전체를 살짝 어둡게 누른 뒤 조명 번짐을 더한다. 전등갓은 조명 위에 선명하게 남긴다. */
@@ -143,8 +179,8 @@ export class OfficeScene {
       return s
     }
     this.light.addChild(dim)
-    for (const x of LAMPS.slice(0, 3)) this.light.addChild(glow(x, 96, 70, '#ffcf8a26'))
-    this.light.addChild(glow(26, 222, 34, '#ffcf8a30'), glow(394, 108, 78, '#ffcf8a2e'), glow(130, 236, 90, '#ffcf8a24'))
+    this.deskLamps = LAMPS.slice(0, 3).map((x) => glow(x, 96, 70, '#ffcf8a26'))
+    this.light.addChild(...this.deskLamps, glow(26, 222, 34, '#ffcf8a30'), glow(394, 108, 78, '#ffcf8a2e'), glow(130, 236, 90, '#ffcf8a24'))
     this.reviewGlow = glow(395, 228, 70, '#fff0b84a')
     this.boardGlow = glow(382, 24, 50, '#aded8426')
     this.light.addChild(this.reviewGlow, this.boardGlow)
@@ -160,64 +196,93 @@ export class OfficeScene {
     this.app.stage.addChild(this.light, lamps)
   }
 
-  /** 상태를 장면에 반영한다. 지금은 이동 없이 제자리에 바로 놓는다. */
-  update(snap: Snapshot): void {
+  /**
+   * 새 상태를 받는다. 자리가 바뀐 직원은 통로를 따라 걸어간다.
+   * instant면 걷지 않고 바로 옮긴다(시각을 건너뛰었을 때).
+   */
+  update(snap: Snapshot, instant = false): void {
+    const first = !this.snap
+    this.snap = snap
+    for (const s of STAFF) retarget(s.id, this.actors[s.id], placeOf(snap.staff[s.id]), instant || first || this.reducedMotion)
+  }
+
+  /** 색마다 한 번만 만든다. 상태가 바뀔 때마다 새로 만들면 재생이 돌수록 쌓인다. */
+  private glowTexture(color: string): Texture {
+    let tex = this.glowTextures.get(color)
+    if (!tex) this.glowTextures.set(color, (tex = Texture.from(createGlow(30, color))))
+    return tex
+  }
+
+  private frame = (ticker: Ticker): void => {
+    const snap = this.snap
+    if (!snap) return
+    const dt = Math.min(0.1, ticker.deltaMS / 1000)
+    if (!this.reducedMotion) this.t += dt
+    const t = this.t
+    const tick = Math.floor(t * FURNITURE_FPS)
+    const fx = this.fx.painted
+    fx.clear()
+    paintAmbient(fx.R, t, this.clock)
+
     let reviewing = false
-    for (const s of STAFF) {
+    STAFF.forEach((s, i) => {
       const st = snap.staff[s.id]
-      const place = placeOf(st)
-      const spot = SPOTS[s.id][place]
-      if (place === 'review') reviewing = true
-      this.positions[s.id] = { x: spot.x, y: spot.y, dir: spot.dir }
+      const a = this.actors[s.id]
+      if (!this.paused) stepActor(s.id, a, WALK_SPEED * dt * Math.max(1, this.speed * 0.75))
+      if (a.place === 'review' && !a.moving) reviewing = true
+      const sleepy = s.id === 'reviewer' && st.status === 'idle' && !a.moving
 
       const larva = this.larvae[s.id]
-      larva.position.set(spot.x, spot.y)
-      larva.scale.x = spot.dir
-      larva.zIndex = spot.y
-      larva.alpha = st.status === 'unknown' ? 0.45 : 1
+      paintLarva(larva.ctx, larva.img, a, st.status, t, i, sleepy)
+      larva.texture.source.update()
+      larva.node.position.set(Math.round(a.x), Math.round(a.y))
+      larva.node.scale.x = a.dir
+      larva.node.zIndex = a.y
+      larva.node.alpha = st.status === 'unknown' ? 0.45 : 1
+      paintBubble(fx.R, a, st.status, t, i, sleepy)
 
-      const away = place !== 'desk'
+      const away = a.place !== 'desk' || a.moving
       const desk = this.desks[s.id]
-      const key = `${st.status}:${away}`
+      const key = `${st.status}:${away}:${tick}`
       if (desk.key !== key) {
         desk.key = key
         desk.painted.clear()
         const d = SPOTS[s.id].desk
-        paintDesk(desk.painted.R, s, d.x + 13, d.y, st.status, away, 0)
+        paintDesk(desk.painted.R, s, d.x + 13, d.y, st.status, away, t)
         desk.texture.source.update()
       }
 
-      const glowColor = away ? undefined : DESK_GLOW[st.status]
+      const color = away ? undefined : DESK_GLOW[st.status]
       const glow = this.deskGlow[s.id]
-      glow.visible = !!glowColor
-      if (glowColor && glow.label !== glowColor) {
-        glow.label = glowColor
-        glow.texture = Texture.from(createGlow(30, glowColor))
+      glow.visible = !!color
+      if (color && glow.label !== color) {
+        glow.label = color
+        glow.texture = this.glowTexture(color)
       }
-    }
+      const blink = st.status === 'error' ? 3 : st.status === 'waiting' ? 2 : 0
+      glow.alpha = blink && Math.floor(t * blink) % 2 === 0 ? 0.5 : 1
+    })
 
-    const benchKey = String(reviewing)
+    const benchKey = `${reviewing}:${reviewing ? tick : 0}`
     if (this.bench.key !== benchKey) {
       this.bench.key = benchKey
       this.bench.painted.clear()
-      paintReviewBench(this.bench.painted.R, 0, reviewing)
+      paintReviewBench(this.bench.painted.R, t, reviewing)
       this.bench.texture.source.update()
     }
     this.reviewGlow.alpha = reviewing ? 1 : 0.35
+    for (const lamp of this.deskLamps) lamp.alpha = 0.9 + 0.1 * Math.sin(t * 0.9)
 
     const busy = snap.main.status !== 'idle'
     this.boardGlow.visible = busy
-    this.boardFrame.clear()
     if (busy) {
       const { x, y, w, h } = BOARD_RECT
       const c = snap.main.status === 'done' ? '#F3D38C' : '#ADED84'
-      this.boardFrame.rect(x, y, w, 1).rect(x, y + h - 1, w, 1).rect(x, y, 1, h).rect(x + w - 1, y, 1, h).fill(c)
+      fx.R(x, y, w, 1, c); fx.R(x, y + h - 1, w, 1, c); fx.R(x, y, 1, h, c); fx.R(x + w - 1, y, 1, h, c)
+      if (snap.main.status !== 'done') fx.R(x + 10 + (Math.floor(t * 4) % 8) * 9, y + h - 7, 6, 1, '#2F6B45')
     }
-  }
-
-  /** 이름표를 붙일 수 있도록 직원의 현재 논리 좌표를 돌려준다. */
-  positionOf(id: RoleId): ActorPosition {
-    return this.positions[id]
+    this.fx.texture.source.update()
+    this.onFrame?.()
   }
 
   destroy(): void {

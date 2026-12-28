@@ -20,6 +20,16 @@ export const AISLE_Y = 194
 export const AISLE_X = 306
 /** 세로 통로의 x 좌표 */
 export const LANES = [107, 206, AISLE_X]
+/** 책상 구역과 회의·검수 공간을 가르는 칸막이. DOOR_Y 높이에만 트여 있다. */
+export const PARTITION_X = 311
+/** 칸막이가 서 있는 구간 [y, 높이]. paintBackground의 칸막이와 같은 자리다. */
+export const PARTITION_SPANS: [number, number][] = [
+  [60, 104],
+  [196, 84],
+]
+export const DOOR_Y = 180
+/** 회의·검수 공간 안쪽 세로 통로 */
+export const ROOM_LANE_X = 322
 
 const REVIEW_LEFT: RoleId[] = ['implementer', 'designer', 'architect']
 const REVIEW_RIGHT: RoleId[] = ['reviewer', 'analyst', 'verifier']
@@ -39,11 +49,11 @@ export const SPOTS = Object.fromEntries(
       lounge: { x: LOUNGE_X[c], y: LOUNGE_Y[r], dir: r === 0 && c === 2 ? -1 : 1, exit: { x: LOUNGE_X[c], y: AISLE_Y } },
       meeting:
         r === 0
-          ? { x: 352, y: SEAT_Y[c], dir: 1, exit: { x: AISLE_X, y: SEAT_Y[c] } }
+          ? { x: 352, y: SEAT_Y[c], dir: 1, exit: { x: ROOM_LANE_X, y: SEAT_Y[c] } }
           : { x: 434, y: SEAT_Y[c], dir: -1, exit: { x: 434, y: 172 } },
       review:
         left >= 0
-          ? { x: 350, y: BENCH_Y[left], dir: 1, exit: { x: AISLE_X, y: BENCH_Y[left] } }
+          ? { x: 350, y: BENCH_Y[left], dir: 1, exit: { x: ROOM_LANE_X, y: BENCH_Y[left] } }
           : { x: 438, y: BENCH_Y[right], dir: -1, exit: { x: 438, y: 184 } },
     }
     return [s.id, spots]
