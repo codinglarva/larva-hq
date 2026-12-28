@@ -17,7 +17,7 @@ export function useLive(feed: LiveFeed): Live {
   const [wire, setWire] = useState<WireEvent[]>([])
   const [link, setLink] = useState<Link>('connecting')
   const [ms, setMs] = useState(() => Date.now())
-  const [pinned, setPinned] = useState<number | null>(null)
+  const [pinned, setPinned] = useState<{ base: number; t: number } | null>(null)
   const [jump, setJump] = useState(0)
 
   useEffect(
@@ -37,12 +37,17 @@ export function useLive(feed: LiveFeed): Live {
   const events = useMemo(() => todayEvents(wire, base), [wire, base])
   const projects = useMemo(() => projectsOf(events), [events])
   const current = (ms - base) / 60000
+  // 날짜가 바뀌면 어제 고른 시각은 버리고 현재를 따라간다
+  const held = pinned?.base === base ? pinned.t : null
   const source = useMemo<OfficeSource>(() => ({ demo: false, projects, events, end: Math.floor(current) }), [projects, events, Math.floor(current)])
 
-  const seek = useCallback((t: number) => {
-    setPinned(t)
-    setJump((j) => j + 1)
-  }, [])
+  const seek = useCallback(
+    (t: number) => {
+      setPinned({ base, t })
+      setJump((j) => j + 1)
+    },
+    [base],
+  )
   const toggle = useCallback(() => {
     setPinned(null)
     setJump((j) => j + 1)
@@ -51,6 +56,6 @@ export function useLive(feed: LiveFeed): Live {
   return {
     source,
     link,
-    play: { now: pinned ?? current, playing: pinned === null, speed: 1, jump, toggle, cycleSpeed: () => {}, seek },
+    play: { now: held ?? current, playing: held === null, speed: 1, jump, toggle, cycleSpeed: () => {}, seek },
   }
 }

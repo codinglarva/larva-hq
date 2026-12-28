@@ -40,6 +40,8 @@ function staffOf(list: SessionState[], idleSince: number): StaffState {
  */
 export function snapshot(events: SessionEvent[], projects: Project[], now: number, doneLinger?: number): Snapshot {
   const past = events.filter((e) => e.t <= now).sort((a, b) => a.t - b.t)
+  /** 역할별로 마지막 세션이 끝난 시각 */
+  const ended: Partial<Record<RoleId, number>> = {}
   const live = Object.fromEntries(ROLE_IDS.map((id) => [id, new Map<string, SessionState>()])) as Record<
     RoleId,
     Map<string, SessionState>
@@ -64,7 +66,10 @@ export function snapshot(events: SessionEvent[], projects: Project[], now: numbe
       continue
     }
     const sessions = live[e.role]
-    if (e.status === 'idle') sessions.delete(e.session)
+    if (e.status === 'idle') {
+      sessions.delete(e.session)
+      ended[e.role] = e.t
+    }
     else
       sessions.set(e.session, {
         session: e.session,
@@ -83,7 +88,7 @@ export function snapshot(events: SessionEvent[], projects: Project[], now: numbe
       if (gone.length === 0) continue
       staff[id] = staffOf(
         all.filter((x) => !gone.includes(x)),
-        Math.max(...gone.map((x) => x.since)) + doneLinger,
+        Math.max(ended[id] ?? -Infinity, ...gone.map((x) => x.since + doneLinger)),
       )
     }
   for (const id in proj) proj[id].members = ROLE_IDS.filter((r) => members[id].has(r))

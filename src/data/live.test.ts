@@ -59,6 +59,11 @@ describe('실시간 화면 상태', () => {
     expect(at_(12.5).since).toBe(12.5)
   })
 
+  it('휴식 시작은 마지막 세션이 끝난 시각이다', () => {
+    const two = todayEvents([w(1, 'a', 'verifier', 'review'), w(2, 'b', 'verifier', 'review'), w(10, 'a', 'verifier', 'done'), w(20, 'b', 'verifier', 'idle')], base)
+    expect(snapshot(two, [], 30, DONE_LINGER).staff.verifier.since).toBe(20)
+  })
+
   it('데모에서는 완료가 그대로 남는다', () => {
     expect(snapshot(list, [], 60).staff.verifier.status).toBe('done')
   })
