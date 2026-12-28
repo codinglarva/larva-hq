@@ -28,6 +28,11 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
   // 좁은 화면에서는 옆 패널이 사옥 위에 겹쳐 열린다
   const [drawer, setDrawer] = useState(false)
   const panelOpen = drawer || selected !== null
+  // 직원을 고르면 패널도 열어 둔다. 그래야 "직원 목록"으로 돌아갔을 때 목록이 남는다.
+  const select = (id: RoleId | null) => {
+    setSelected(id)
+    if (id) setDrawer(true)
+  }
   const closePanel = () => {
     setSelected(null)
     setDrawer(false)
@@ -68,7 +73,7 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
           playing={play.playing}
           reducedMotion={reducedMotion}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={select}
         />
         <aside
           id="side-panel"
@@ -77,7 +82,7 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
             panelOpen ? '' : 'max-[1319px]:hidden'
           }`}
         >
-          <SidePanel snap={snap} now={play.now} projects={source.projects} selected={selected} onSelect={setSelected} />
+          <SidePanel snap={snap} now={play.now} projects={source.projects} selected={selected} onSelect={select} />
         </aside>
       </div>
       {source.demo && (
