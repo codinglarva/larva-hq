@@ -34,7 +34,7 @@ export function ProjectsView({ snap, projects, onSelect }: Props) {
               {members.length ? (
                 <ul className="flex flex-wrap gap-1.5">
                   {members.map((s) => {
-                    const staff = snap.staff[s.id]
+                    const here = snap.staff[s.id].sessions.find((x) => x.project === p.id)
                     return (
                       <li key={s.id}>
                         <button
@@ -45,8 +45,8 @@ export function ProjectsView({ snap, projects, onSelect }: Props) {
                         >
                           <Sprite id={s.id} scale={1} />
                           <span className="whitespace-nowrap text-xs font-semibold">{s.short}</span>
-                          {/* 지금 다른 프로젝트를 하고 있으면 이 프로젝트에서는 대기로 본다 */}
-                          <StatusLabel status={staff.project === p.id ? staff.status : 'idle'} />
+                          {/* 이 프로젝트를 맡은 세션 가운데 가장 급한 상태. 지금 다른 프로젝트만 하고 있으면 대기로 본다. */}
+                          <StatusLabel status={here?.status ?? 'idle'} />
                         </button>
                       </li>
                     )
