@@ -26,6 +26,9 @@ const idleStaff = (since: number): StaffState => ({
   sessions: [],
 })
 
+/** 실시간 화면에서 기록이 없는 직원은 그날 00:00부터 쉰 것으로 본다 (09:00 기준 분) */
+const DAY_START = -540
+
 /** 세션 목록에서 직원이 보여줄 대표 상태를 고른다 */
 function staffOf(list: SessionState[], idleSince: number): StaffState {
   if (list.length === 0) return idleStaff(idleSince)
@@ -46,7 +49,7 @@ export function snapshot(events: SessionEvent[], projects: Project[], now: numbe
     RoleId,
     Map<string, SessionState>
   >
-  const staff = Object.fromEntries(ROLE_IDS.map((id) => [id, idleStaff(0)])) as Record<RoleId, StaffState>
+  const staff = Object.fromEntries(ROLE_IDS.map((id) => [id, idleStaff(doneLinger === undefined ? 0 : DAY_START)])) as Record<RoleId, StaffState>
   const members: Record<string, Set<RoleId>> = {}
   const proj: Record<string, ProjectState> = {}
   for (const p of projects) {

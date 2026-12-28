@@ -62,7 +62,12 @@ function LiveApp({ feed }: { feed: LiveFeed }) {
 
 /** link가 있으면 실시간 화면이다 */
 function Shell({ source, play, link }: { source: OfficeSource; play: Playback; link?: Link }) {
-  const snap = useMemo(() => snapshot(source.events, source.projects, play.now, link ? DONE_LINGER : undefined), [source, play.now, link])
+  // 실시간에서 지난 시각을 볼 때는 그때까지 기록에 나온 프로젝트만 보인다
+  const projects = useMemo(
+    () => (link ? source.projects.filter((p) => source.events.some((e) => e.project === p.id && e.t <= play.now)) : source.projects),
+    [source, play.now, link],
+  )
+  const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
   const first = Math.floor(Math.min(source.events[0]?.t ?? source.end, source.end))
   const stats = useMemo(() => headerStats(snap), [snap])
   const [view, setView] = useState<View>('office')
@@ -131,8 +136,8 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
           직원
         </button>
       </header>
-      {view === 'projects' && <ProjectsView snap={snap} projects={source.projects} onSelect={select} />}
-      {view === 'log' && <LogView snap={snap} now={play.now} projects={source.projects} showMain={source.demo} />}
+      {view === 'projects' && <ProjectsView snap={snap} projects={projects} onSelect={select} />}
+      {view === 'log' && <LogView snap={snap} now={play.now} projects={projects} showMain={source.demo} />}
       {/* 사옥은 다른 화면을 볼 때도 살려 둔다. 돌아왔을 때 직원이 걷던 자리에서 이어진다. */}
       <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
         <OfficeView
@@ -157,7 +162,7 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
             panelOpen ? '' : 'max-[1320px]:hidden'
           }`}
         >
-          <SidePanel snap={snap} now={play.now} projects={source.projects} showMain={source.demo} selected={selected} onSelect={select} />
+          <SidePanel snap={snap} now={play.now} projects={projects} showMain={source.demo} selected={selected} onSelect={select} />
         </aside>
       </div>
       {source.demo && (
