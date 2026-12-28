@@ -78,8 +78,8 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
         <aside
           id="side-panel"
           aria-label="직원 목록과 상세"
-          className={`z-20 w-80 flex-none overflow-y-auto border-l border-line bg-panel max-[1319px]:absolute max-[1319px]:inset-y-0 max-[1319px]:right-0 max-[1319px]:max-w-full ${
-            panelOpen ? '' : 'max-[1319px]:hidden'
+          className={`z-20 w-80 flex-none overflow-y-auto border-l border-line bg-panel max-[1320px]:absolute max-[1320px]:inset-y-0 max-[1320px]:right-0 max-[1320px]:max-w-full ${
+            panelOpen ? '' : 'max-[1320px]:hidden'
           }`}
         >
           <SidePanel snap={snap} now={play.now} projects={source.projects} selected={selected} onSelect={select} />

@@ -38,15 +38,6 @@ interface Props {
   onSelect: (id: RoleId | null) => void
 }
 
-/** 논리 좌표 (x, y)에 있는 직원. 앞에 선 직원이 먼저다. */
-function actorAt(scene: OfficeScene, x: number, y: number): RoleId | null {
-  const hits = STAFF.filter((s) => {
-    const a = scene.actors[s.id]
-    return Math.abs(x - (a.x + a.dir * 6)) <= 20 && y >= a.y - 26 && y <= a.y + 4
-  }).sort((p, q) => scene.actors[q.id].y - scene.actors[p.id].y)
-  return hits[0]?.id ?? null
-}
-
 const TAG_H = 22
 /** 밝은 바닥 위에서도 구역 이름이 읽히게 하는 어두운 테두리 */
 const ZONE_SHADOW = '0 0 2px #0a1912, 0 0 2px #0a1912, 0 1px 3px #0a1912'
@@ -130,7 +121,7 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
     const scene = sceneRef.current
     if (!scene) return null
     const box = e.currentTarget.getBoundingClientRect()
-    return actorAt(scene, (e.clientX - box.left) / scale, (e.clientY - box.top) / scale)
+    return scene.actorAt((e.clientX - box.left) / scale, (e.clientY - box.top) / scale)
   }
   const mainBusy = snap.main.status !== 'idle'
 
@@ -215,7 +206,7 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
                   tagRefs.current[s.id] = el
                 }}
                 className={`absolute flex -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded ${
-                  compact ? '' : `border bg-bg px-1.5 py-0.5 ${selected === s.id ? 'border-leaf' : 'border-line2'}`
+                  compact ? (selected === s.id ? 'outline-2 outline-offset-2 outline-leaf' : '') : `border bg-bg px-1.5 py-0.5 ${selected === s.id ? 'border-leaf' : 'border-line2'}`
                 }`}
               >
                 <i className="size-[7px] rounded-xs" style={{ background: meta.color }} />
