@@ -1,0 +1,142 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BOARD_RECT, OFFICE_H, OFFICE_W, SPOTS, ZONES } from '../assets/layout'
+import { STATUS_META } from '../assets/palette'
+import { STAFF } from '../assets/staff'
+import { placeOf } from '../domain/derive'
+import type { Snapshot } from '../domain/types'
+import { OfficeScene } from '../office/OfficeScene'
+
+type Phase = 'loading' | 'ready' | 'error'
+
+/** 영역에 들어가는 가장 큰 정수 배율. 픽셀이 뭉개지지 않도록 소수 배율은 쓰지 않는다. */
+function useIntegerScale(ref: React.RefObject<HTMLElement | null>): number {
+  const [scale, setScale] = useState(1)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () =>
+      setScale(Math.max(1, Math.floor(Math.min((el.clientWidth - 24) / OFFICE_W, (el.clientHeight - 24) / OFFICE_H))))
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return scale
+}
+
+export function OfficeView({ snap }: { snap: Snapshot }) {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
+  const sceneRef = useRef<OfficeScene | null>(null)
+  const [phase, setPhase] = useState<Phase>('loading')
+  const scale = useIntegerScale(stageRef)
+
+  useEffect(() => {
+    const scene = new OfficeScene()
+    let cancelled = false
+    scene
+      .init()
+      .then(() => {
+        if (cancelled) return scene.destroy()
+        const canvas = scene.app.canvas
+        canvas.setAttribute('role', 'img')
+        canvas.setAttribute('aria-label', '사옥 장면. 직원별 상태는 바로 아래 목록에 있습니다.')
+        canvas.className = 'pixel block h-full w-full'
+        hostRef.current?.appendChild(canvas)
+        sceneRef.current = scene
+        setPhase('ready')
+      })
+      .catch(() => !cancelled && setPhase('error'))
+    return () => {
+      cancelled = true
+      if (sceneRef.current === scene) {
+        sceneRef.current = null
+        scene.destroy()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (phase === 'ready') sceneRef.current?.update(snap)
+  }, [phase, snap])
+
+  const compact = scale < 2
+  const mainBusy = snap.main.status !== 'idle'
+
+  return (
+    <div ref={stageRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-stage">
+      {phase !== 'ready' && (
+        <p className="absolute text-sub" role="status">
+          {phase === 'loading' ? '사옥 불러오는 중…' : '사옥을 불러오지 못했습니다. 새로고침해 주세요.'}
+        </p>
+      )}
+      <div
+        className="relative flex-none shadow-[0_0_0_2px_#23382c]"
+        style={{ width: OFFICE_W * scale, height: OFFICE_H * scale, visibility: phase === 'ready' ? 'visible' : 'hidden' }}
+        data-scale={scale}
+      >
+        <div ref={hostRef} className="h-full w-full" />
+        <ul className="sr-only">
+          {STAFF.map((s) => {
+            const st = snap.staff[s.id]
+            return (
+              <li key={s.id}>
+                {s.title}: {STATUS_META[st.status].label}
+                {st.task ? `, ${st.task}` : ''}
+                {st.sessions.length > 1 ? `, 세션 ${st.sessions.length}개` : ''}
+              </li>
+            )
+          })}
+          {mainBusy && (
+            <li>
+              메인 세션: {STATUS_META[snap.main.status].label}
+              {snap.main.task ? `, ${snap.main.task}` : ''}
+            </li>
+          )}
+        </ul>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-[11px] font-semibold">
+          {!compact &&
+            ZONES.map((z) => (
+              <span key={z.label} className="absolute whitespace-nowrap text-cream/80" style={{ left: z.x * scale, top: z.y * scale + 3 }}>
+                {z.label}
+              </span>
+            ))}
+          {STAFF.map((s) => {
+            const st = snap.staff[s.id]
+            const spot = SPOTS[s.id][placeOf(st)]
+            const meta = STATUS_META[st.status]
+            const urgent = st.status === 'error' || st.status === 'waiting'
+            return (
+              <span
+                key={s.id}
+                data-tag={s.id}
+                className={`absolute flex -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded ${
+                  compact ? '' : 'border border-line2 bg-bg px-1.5 py-0.5'
+                }`}
+                style={{ left: (spot.x - spot.dir * 12) * scale, top: (spot.y - 24) * scale }}
+              >
+                <i className="size-[7px] rounded-xs" style={{ background: meta.color }} />
+                {!compact && s.short}
+                {!compact && (urgent || st.sessions.length > 1) && (
+                  <em className="font-medium not-italic text-sub">
+                    {urgent ? meta.label : ''}
+                    {st.sessions.length > 1 ? ` ×${st.sessions.length}` : ''}
+                  </em>
+                )}
+              </span>
+            )
+          })}
+          {mainBusy && (
+            <span
+              className="absolute flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded border border-line2 bg-bg px-1.5 py-0.5"
+              style={{ left: (BOARD_RECT.x + BOARD_RECT.w / 2) * scale, top: 39 * scale }}
+            >
+              <i className="size-[7px] rounded-xs" style={{ background: STATUS_META[snap.main.status].color }} />
+              {compact ? '메인' : `메인 세션 · ${snap.main.task ?? ''}`}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
