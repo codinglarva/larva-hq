@@ -33,11 +33,12 @@ function Chips<T extends string>({ label, value, options, onChange }: { label: s
 interface Props {
   snap: Snapshot
   now: number
+  showMain: boolean
   projects: Project[]
 }
 
 /** 지금까지의 기록을 직원·상태·프로젝트로 걸러 보고, 직원별 작업 시간을 비교한다 */
-export function LogView({ snap, now, projects }: Props) {
+export function LogView({ snap, now, projects, showMain }: Props) {
   const [filter, setFilter] = useState<LogFilter>(NO_FILTER)
   const rows = useMemo(() => filterLog(snap.past, filter), [snap.past, filter])
   const summary = useMemo(() => workSummary(snap.past, now), [snap.past, now])
@@ -58,7 +59,7 @@ export function LogView({ snap, now, projects }: Props) {
               label="직원"
               value={filter.who}
               onChange={(v) => setFilter({ ...filter, who: v })}
-              options={[{ value: 'all', label: '전체' }, ...STAFF.map((s) => ({ value: s.id as LogFilter['who'], label: s.short })), { value: 'main', label: '메인 세션' }]}
+              options={[{ value: 'all', label: '전체' }, ...STAFF.map((s) => ({ value: s.id as LogFilter['who'], label: s.short })), ...(showMain ? [{ value: 'main' as const, label: '메인 세션' }] : [])]}
             />
             <Chips
               label="상태"

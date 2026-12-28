@@ -97,7 +97,7 @@ export function paintBubble(R: Rect, a: Actor, status: Status, t: number, idx: n
   }
 }
 
-/** 생활감: 벽시계 바늘, 서버랙 LED, 커피 김. clock은 데모 시각(분). */
+/** 생활감: 벽시계 바늘, 서버랙 LED, 커피 김. clock은 09:00부터 지난 분. */
 export function paintAmbient(R: Rect, t: number, clock: number): void {
   const m = 9 * 60 + clock
   const ha = (m / 720) * 2 * Math.PI

@@ -26,7 +26,7 @@ function useIntegerScale(ref: React.RefObject<HTMLElement | null>): number {
 
 interface Props {
   snap: Snapshot
-  /** 데모 시각(분) */
+  /** 09:00부터 지난 분 */
   now: number
   /** 값이 바뀌면 직원을 걷게 하지 않고 바로 배치한다 */
   jump: number

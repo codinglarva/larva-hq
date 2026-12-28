@@ -26,9 +26,22 @@ const idleStaff = (since: number): StaffState => ({
   sessions: [],
 })
 
-/** 이벤트 목록에서 특정 시각의 화면 상태를 계산한다. events는 시간순이 아니어도 된다. */
-export function snapshot(events: SessionEvent[], projects: Project[], now: number): Snapshot {
+/** 세션 목록에서 직원이 보여줄 대표 상태를 고른다 */
+function staffOf(list: SessionState[], idleSince: number): StaffState {
+  if (list.length === 0) return idleStaff(idleSince)
+  const sorted = [...list].sort((a, b) => PRIORITY[b.status] - PRIORITY[a.status] || b.since - a.since)
+  const { session: _session, ...top } = sorted[0]
+  return { ...top, sessions: sorted }
+}
+
+/**
+ * 이벤트 목록에서 특정 시각의 화면 상태를 계산한다. events는 시간순이 아니어도 된다.
+ * doneLinger(분)를 주면 완료한 세션을 그 시간 뒤에 휴식으로 넘긴다. 실시간 기록에는 세션 종료가 따로 오지 않는다.
+ */
+export function snapshot(events: SessionEvent[], projects: Project[], now: number, doneLinger?: number): Snapshot {
   const past = events.filter((e) => e.t <= now).sort((a, b) => a.t - b.t)
+  /** 역할별로 마지막 세션이 끝난 시각 */
+  const ended: Partial<Record<RoleId, number>> = {}
   const live = Object.fromEntries(ROLE_IDS.map((id) => [id, new Map<string, SessionState>()])) as Record<
     RoleId,
     Map<string, SessionState>
@@ -53,7 +66,10 @@ export function snapshot(events: SessionEvent[], projects: Project[], now: numbe
       continue
     }
     const sessions = live[e.role]
-    if (e.status === 'idle') sessions.delete(e.session)
+    if (e.status === 'idle') {
+      sessions.delete(e.session)
+      ended[e.role] = e.t
+    }
     else
       sessions.set(e.session, {
         session: e.session,
@@ -63,13 +79,18 @@ export function snapshot(events: SessionEvent[], projects: Project[], now: numbe
         project: e.project ?? null,
         place: e.place ?? null,
       })
-    const list = [...sessions.values()].sort((a, b) => PRIORITY[b.status] - PRIORITY[a.status] || b.since - a.since)
-    if (list.length === 0) staff[e.role] = idleStaff(e.t)
-    else {
-      const { session: _session, ...top } = list[0]
-      staff[e.role] = { ...top, sessions: list }
-    }
+    staff[e.role] = staffOf([...sessions.values()], e.t)
   }
+  if (doneLinger !== undefined)
+    for (const id of ROLE_IDS) {
+      const all = [...live[id].values()]
+      const gone = all.filter((x) => x.status === 'done' && x.since + doneLinger <= now)
+      if (gone.length === 0) continue
+      staff[id] = staffOf(
+        all.filter((x) => !gone.includes(x)),
+        Math.max(ended[id] ?? -Infinity, ...gone.map((x) => x.since + doneLinger)),
+      )
+    }
   for (const id in proj) proj[id].members = ROLE_IDS.filter((r) => members[id].has(r))
   return { staff, main, projects: proj, past }
 }

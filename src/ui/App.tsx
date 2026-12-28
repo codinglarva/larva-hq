@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RoleId } from '../assets/staff'
-import { demoSource, type OfficeSource } from '../data/source'
+import { DONE_LINGER } from '../data/live'
+import { mockFeed } from '../data/mockFeed'
+import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
 import { formatClock, headerStats, snapshot } from '../domain/derive'
 import { HeaderStats } from './HeaderStats'
 import { LogView } from './LogView'
 import { OfficeView } from './OfficeView'
 import { ProjectsView } from './ProjectsView'
 import { SidePanel } from './SidePanel'
-import { usePlayback } from './usePlayback'
+import { useLive } from './useLive'
+import { usePlayback, type Playback } from './usePlayback'
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -28,10 +31,39 @@ const VIEWS: { id: View; label: string }[] = [
 
 const BUTTON = 'h-8 whitespace-nowrap rounded border border-line2 bg-panel2 px-3 text-sm hover:border-leaf'
 
-export function App({ source = demoSource }: { source?: OfficeSource }) {
+const LINK_META: Record<Link, { label: string; color: string }> = {
+  connecting: { label: '연결 중', color: '#e0b34a' },
+  open: { label: '실시간', color: '#aded84' },
+  lost: { label: '연결 끊김', color: '#e5645f' },
+}
+
+/** ?live=mock 은 모의 기록을 흘리고, ?live=manual 은 빈 실시간 화면을 연다. 없으면 데모다. */
+function liveFeed(): LiveFeed | null {
+  const mode = new URLSearchParams(location.search).get('live')
+  return mode === 'mock' || mode === 'manual' ? mockFeed(mode === 'mock') : null
+}
+
+export function App() {
+  const feed = useMemo(liveFeed, [])
+  return feed ? <LiveApp feed={feed} /> : <DemoApp />
+}
+
+function DemoApp() {
+  const source = demoSource
   const query = useMemo(() => readQuery(source.end), [source.end])
   const play = usePlayback(source.end, query.start, !query.paused && !reducedMotion)
-  const snap = useMemo(() => snapshot(source.events, source.projects, play.now), [source, play.now])
+  return <Shell source={source} play={play} />
+}
+
+function LiveApp({ feed }: { feed: LiveFeed }) {
+  const live = useLive(feed)
+  return <Shell source={live.source} play={live.play} link={live.link} />
+}
+
+/** link가 있으면 실시간 화면이다 */
+function Shell({ source, play, link }: { source: OfficeSource; play: Playback; link?: Link }) {
+  const snap = useMemo(() => snapshot(source.events, source.projects, play.now, link ? DONE_LINGER : undefined), [source, play.now, link])
+  const first = Math.floor(Math.min(source.events[0]?.t ?? source.end, source.end))
   const stats = useMemo(() => headerStats(snap), [snap])
   const [view, setView] = useState<View>('office')
   const [selected, setSelected] = useState<RoleId | null>(null)
@@ -89,12 +121,18 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
         </div>
         <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums sm:ml-0">{formatClock(play.now)}</span>
         {source.demo && <span className="hidden whitespace-nowrap text-xs text-sub sm:inline">데모 데이터</span>}
+        {link && (
+          <span role="status" className="flex items-center gap-1.5 whitespace-nowrap text-xs" style={{ color: LINK_META[link].color }}>
+            <i className="size-2 rounded-full" style={{ background: LINK_META[link].color }} aria-hidden="true" />
+            {LINK_META[link].label}
+          </span>
+        )}
         <button type="button" className={`${BUTTON} min-[1320px]:hidden ${view === 'office' ? '' : 'invisible'}`} aria-expanded={panelOpen} aria-controls="side-panel" onClick={() => (panelOpen ? closePanel() : setDrawer(true))}>
           직원
         </button>
       </header>
       {view === 'projects' && <ProjectsView snap={snap} projects={source.projects} onSelect={select} />}
-      {view === 'log' && <LogView snap={snap} now={play.now} projects={source.projects} />}
+      {view === 'log' && <LogView snap={snap} now={play.now} projects={source.projects} showMain={source.demo} />}
       {/* 사옥은 다른 화면을 볼 때도 살려 둔다. 돌아왔을 때 직원이 걷던 자리에서 이어진다. */}
       <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
         <OfficeView
@@ -107,6 +145,11 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
           selected={selected}
           onSelect={select}
         />
+        {link && source.events.length === 0 && (
+          <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line2 bg-bg px-3 py-1.5 text-[13px] text-sub">
+            {link === 'open' ? '오늘 기록이 아직 없습니다' : link === 'lost' ? '연결이 끊겨 기록을 받지 못하고 있습니다' : '기록을 불러오는 중입니다'}
+          </p>
+        )}
         <aside
           id="side-panel"
           aria-label="직원 목록과 상세"
@@ -114,7 +157,7 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
             panelOpen ? '' : 'max-[1320px]:hidden'
           }`}
         >
-          <SidePanel snap={snap} now={play.now} projects={source.projects} selected={selected} onSelect={select} />
+          <SidePanel snap={snap} now={play.now} projects={source.projects} showMain={source.demo} selected={selected} onSelect={select} />
         </aside>
       </div>
       {source.demo && (
@@ -137,6 +180,25 @@ export function App({ source = demoSource }: { source?: OfficeSource }) {
             value={play.now}
             onChange={(e) => play.seek(Number(e.target.value))}
             aria-label="데모 시각"
+            aria-valuetext={formatClock(play.now)}
+          />
+        </footer>
+      )}
+      {link && (
+        <footer className="flex h-12 flex-none items-center gap-2 border-t border-line bg-panel px-4">
+          <button type="button" className={`${BUTTON} w-24`} onClick={play.toggle} disabled={play.playing}>
+            {play.playing ? '현재 시각' : '현재로'}
+          </button>
+          <input
+            type="range"
+            className="ml-2 min-w-0 flex-1 accent-leaf"
+            min={first}
+            max={source.end}
+            step={1}
+            value={Math.floor(play.now)}
+            onChange={(e) => play.seek(Number(e.target.value))}
+            disabled={first >= source.end}
+            aria-label="오늘 기록 시각"
             aria-valuetext={formatClock(play.now)}
           />
         </footer>

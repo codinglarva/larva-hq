@@ -10,7 +10,7 @@ export type Stage = (typeof STAGES)[number]
  * 직원으로 묶어 보여주는 규칙은 derive.ts에 있다.
  */
 export interface SessionEvent {
-  /** 기준 시각으로부터 지난 분 */
+  /** 그날 09:00부터 지난 분. 실시간 기록은 소수이고 09:00 이전이면 음수다. */
   t: number
   session: string
   /** 하네스 역할. 역할 호출 없이 메인 세션이 직접 한 일이면 null */
