@@ -72,5 +72,6 @@ describe('실시간 화면 상태', () => {
     const snap = snapshot([], [], 300, DONE_LINGER)
     expect(Object.values(snap.staff).every((s) => s.status === 'idle')).toBe(true)
     expect(snap.main.status).toBe('idle')
+    expect(snap.staff.analyst.since).toBe(-540)
   })
 })
