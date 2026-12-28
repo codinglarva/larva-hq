@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEMO_EVENTS } from '../data/demoEvents'
 import { DEMO_PROJECTS } from '../data/demoProjects'
-import { formatClock, headerStats, placeOf, snapshot } from './derive'
+import { attentionRoles, formatClock, formatDuration, headerStats, placeOf, snapshot, workSummary } from './derive'
 import type { SessionEvent } from './types'
 
 const at = (t: number) => snapshot(DEMO_EVENTS, DEMO_PROJECTS, t)
@@ -86,5 +86,46 @@ describe('formatClock', () => {
     expect(formatClock(0)).toBe('09:00')
     expect(formatClock(31.9)).toBe('09:31')
     expect(formatClock(132)).toBe('11:12')
+  })
+})
+
+describe('workSummary', () => {
+  it('작업·검토 구간만 더하고 입력 대기 시간은 빼낸다', () => {
+    // 개발 선임: 24~30 작업, 30~34 입력 대기, 34~42 작업, 42~45 검토
+    const s = at(45)
+    expect(workSummary(s.past, 45).implementer).toEqual({ count: 3, minutes: 6 + 8 + 3 })
+  })
+
+  it('같은 역할의 두 세션은 각각 더한다', () => {
+    // QA 선임: a 세션 36~50, b 세션 40~50
+    const s = at(50)
+    expect(workSummary(s.past, 50).verifier).toEqual({ count: 2, minutes: 14 + 10 })
+  })
+
+  it('일한 적 없는 직원과 메인 세션은 0이다', () => {
+    const s = at(2)
+    expect(Object.values(workSummary(s.past, 2)).every((x) => x.count === 0 && x.minutes === 0)).toBe(true)
+  })
+})
+
+describe('attentionRoles', () => {
+  it('오류·입력 대기·상태 미확인 직원만 급한 순서로 준다', () => {
+    expect(attentionRoles(at(31))).toEqual(['implementer'])
+    expect(attentionRoles(at(45))).toEqual([])
+    const events: SessionEvent[] = [
+      { t: 1, session: 'a', role: 'analyst', status: 'unknown' },
+      { t: 1, session: 'b', role: 'reviewer', status: 'error' },
+      { t: 1, session: 'c', role: 'designer', status: 'working' },
+    ]
+    expect(attentionRoles(snapshot(events, [], 5))).toEqual(['reviewer', 'analyst'])
+  })
+})
+
+describe('formatDuration', () => {
+  it('분과 시간으로 적는다', () => {
+    expect(formatDuration(0)).toBe('0분')
+    expect(formatDuration(59.9)).toBe('59분')
+    expect(formatDuration(60)).toBe('1시간')
+    expect(formatDuration(65)).toBe('1시간 5분')
   })
 })

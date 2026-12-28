@@ -93,6 +93,48 @@ export function headerStats(snap: Snapshot): HeaderStats {
   }
 }
 
+export interface WorkSummary {
+  /** 작업·검토를 시작한 횟수 */
+  count: number
+  /** 작업·검토에 쓴 시간(분) */
+  minutes: number
+}
+
+/** 직원별 오늘 누적. 세션마다 작업·검토 상태였던 구간을 더한다. past는 시간순이어야 한다. */
+export function workSummary(past: SessionEvent[], now: number): Record<RoleId, WorkSummary> {
+  const out = Object.fromEntries(ROLE_IDS.map((id) => [id, { count: 0, minutes: 0 }])) as Record<RoleId, WorkSummary>
+  const open = new Map<string, { role: RoleId; since: number }>()
+  const close = (session: string, t: number) => {
+    const o = open.get(session)
+    if (!o) return
+    out[o.role].minutes += t - o.since
+    open.delete(session)
+  }
+  for (const e of past) {
+    close(e.session, e.t)
+    if (e.role && (e.status === 'working' || e.status === 'review')) {
+      open.set(e.session, { role: e.role, since: e.t })
+      out[e.role].count++
+    }
+  }
+  for (const session of [...open.keys()]) close(session, now)
+  return out
+}
+
+/** 사용자가 확인해야 하는 직원. 급한 순서 */
+export function attentionRoles(snap: Snapshot): RoleId[] {
+  return ROLE_IDS.filter((id) => ATTENTION.includes(snap.staff[id].status)).sort(
+    (a, b) => PRIORITY[snap.staff[b].status] - PRIORITY[snap.staff[a].status],
+  )
+}
+
+/** 분을 "1시간 5분" 꼴로 */
+export function formatDuration(minutes: number): string {
+  const m = Math.max(0, Math.floor(minutes))
+  if (m < 60) return `${m}분`
+  return m % 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${Math.floor(m / 60)}시간`
+}
+
 /** 09:00 기준 분을 HH:MM으로 */
 export function formatClock(t: number, baseMinutes = 540): string {
   const m = Math.floor(t) + baseMinutes
