@@ -34,14 +34,16 @@ interface Props {
   snap: Snapshot
   now: number
   projects: Project[]
+  /** 실시간 화면은 메인 세션을 보여주지 않는다 */
+  showMain: boolean
   selected: RoleId | null
   onSelect: (id: RoleId | null) => void
 }
 
-function StaffList({ snap, onSelect }: Pick<Props, 'snap' | 'onSelect'>) {
+function StaffList({ snap, showMain, onSelect }: Pick<Props, 'snap' | 'showMain' | 'onSelect'>) {
   return (
     <div className={SECTION}>
-      <div className={`${ROW} mb-2 rounded-none border-b border-line pb-3`}>
+      {showMain && <div className={`${ROW} mb-2 rounded-none border-b border-line pb-3`}>
         <span className="flex h-[26px] w-12 flex-none items-center justify-center">
           <span className="block h-5 w-9 border-2 border-[#6e4b2e] bg-cream" aria-hidden="true" />
         </span>
@@ -50,7 +52,7 @@ function StaffList({ snap, onSelect }: Pick<Props, 'snap' | 'onSelect'>) {
           <span className="block truncate text-xs text-sub">{snap.main.task ?? '맡은 작업 없음'}</span>
         </span>
         <StatusLabel status={snap.main.status} />
-      </div>
+      </div>}
       <h2 className={HEADING}>직원 {STAFF.length}명</h2>
       <ul>
         {STAFF.map((s) => {
@@ -76,7 +78,7 @@ function StaffList({ snap, onSelect }: Pick<Props, 'snap' | 'onSelect'>) {
   )
 }
 
-function StaffDetail({ snap, now, projects, id, onSelect }: Omit<Props, 'selected'> & { id: RoleId }) {
+function StaffDetail({ snap, now, projects, id, onSelect }: Omit<Props, 'selected' | 'showMain'> & { id: RoleId }) {
   const s = STAFF.find((x) => x.id === id)!
   const st = snap.staff[id]
   const summary = useMemo(() => workSummary(snap.past, now)[id], [snap.past, now, id])
@@ -156,5 +158,5 @@ function StaffDetail({ snap, now, projects, id, onSelect }: Omit<Props, 'selecte
 
 /** 직원 목록과, 직원을 고르면 그 직원의 상세 정보 */
 export function SidePanel(props: Props) {
-  return props.selected ? <StaffDetail {...props} id={props.selected} /> : <StaffList snap={props.snap} onSelect={props.onSelect} />
+  return props.selected ? <StaffDetail {...props} id={props.selected} /> : <StaffList snap={props.snap} showMain={props.showMain} onSelect={props.onSelect} />
 }
