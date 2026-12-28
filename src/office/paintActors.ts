@@ -28,14 +28,15 @@ export function paintLarva(
     let dy = 0
     const head = c >= 20 && c < 33
     const back = c >= 6 && c < 20
-    if (a.moving) dy = c < 21 ? Math.round(Math.sin(t * 9 - c * 0.5) * 1.2) : Math.round(Math.sin(t * 9 - 10.5) * 0.6)
+    // 걸을 때는 몸통만 느리고 낮게 물결친다. 폭을 키우면 꿈틀거림이 과해 보인다.
+    if (a.moving) dy = c < 21 ? Math.round(Math.sin(t * 5 - c * 0.3) * 0.7) : 0
     else if (a.place === 'meeting') dy = head && ((t * 1.2 + idx * 0.9) | 0) % 3 === 0 && ((t * 6) | 0) % 2 ? -1 : 0
     else if (status === 'working') dy = head && ((t * 6 + ph) | 0) % 3 === 0 ? 1 : 0
     else if (status === 'review') dy = head && Math.sin(t * 2 + ph) > 0.5 ? 1 : 0
     else if (status === 'waiting') dy = c >= 33 && ((t * 2 + ph) | 0) % 2 ? -1 : 0
-    else if (status === 'done') dy = ((t * 2 + ph) | 0) % 4 === 0 ? -Math.round(Math.abs(Math.sin(t * 9)) * 2) : 0
+    else if (status === 'done') dy = ((t * 2 + ph) | 0) % 4 === 0 ? -Math.round(Math.abs(Math.sin(t * 9))) : 0
     else if (sleepy) dy = back && Math.sin(t * 1.1) > 0 ? -1 : 0
-    else if (status === 'idle') dy = back && Math.sin(t * 1.8 + ph) > 0.3 ? -1 : 0
+    else if (status === 'idle') dy = back && Math.sin(t * 1.2 + ph) > 0.6 ? -1 : 0
     ctx.drawImage(img, c, 0, 1, SPRITE_H, c + 1 + sx, 2 + dy, 1, SPRITE_H)
   }
 }
