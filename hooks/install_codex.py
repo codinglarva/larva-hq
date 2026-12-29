@@ -7,6 +7,7 @@ import getpass
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -48,11 +49,12 @@ def register(script):
     path = CODEX / "hooks.json"
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     hooks = data.setdefault("hooks", {})
-    command = f'python3 "{script}"'
+    # 설치에 쓴 Python의 전체 경로를 적는다. Windows에는 python3 명령이 없을 수 있다.
+    command = f'"{sys.executable}" "{script}"'
     for event, matcher in EVENTS.items():
         groups = []
         for old in hooks.get(event, []):
-            rest = [h for h in old.get("hooks", []) if h.get("command") != command]
+            rest = [h for h in old.get("hooks", []) if not str(h.get("command", "")).endswith(f'"{script}"')]
             if rest == old.get("hooks", []):
                 groups.append(old)
             elif rest:
