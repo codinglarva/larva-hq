@@ -18,11 +18,15 @@ const STAGE_OF: Record<RoleId, Stage> = {
   reviewer: '리뷰',
 }
 
-/** 그날 09:00의 epoch ms. SessionEvent.t의 기준이다. */
+const DAY = 86400000
+const KST = 9 * 3600000
+
+/**
+ * 한국 시각으로 그날 09:00의 epoch ms. SessionEvent.t의 기준이다.
+ * 서버의 "오늘"이 한국 시각이므로 기기 시간대와 무관하게 한국 날짜를 쓴다.
+ */
 export function dayBase(ms: number): number {
-  const d = new Date(ms)
-  d.setHours(9, 0, 0, 0)
-  return d.getTime()
+  return Math.floor((ms + KST) / DAY) * DAY
 }
 
 /**
