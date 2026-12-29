@@ -71,13 +71,8 @@ function LiveApp({ feed, fallback }: { feed: LiveFeed; fallback: boolean }) {
 
 /** link가 있으면 실시간 화면이다 */
 function Shell({ source, play, link }: { source: OfficeSource; play: Playback; link?: Link }) {
-  // 실시간에서 지난 시각을 볼 때는 그때까지 기록에 나온 프로젝트만 보인다
-  const projects = useMemo(
-    () => (link ? source.projects.filter((p) => source.events.some((e) => e.project === p.id && e.t <= play.now)) : source.projects),
-    [source, play.now, link],
-  )
+  const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
-  const first = Math.floor(Math.min(source.events[0]?.t ?? source.end, source.end))
   const stats = useMemo(() => headerStats(snap), [snap])
   const [view, setView] = useState<View>('office')
   const [selected, setSelected] = useState<RoleId | null>(null)
@@ -198,25 +193,6 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
             value={play.now}
             onChange={(e) => play.seek(Number(e.target.value))}
             aria-label="데모 시각"
-            aria-valuetext={formatClock(play.now)}
-          />
-        </footer>
-      )}
-      {link && (
-        <footer className="flex h-12 flex-none items-center gap-2 border-t border-line bg-panel px-4">
-          <button type="button" className={`${BUTTON} w-24`} onClick={play.toggle} disabled={play.playing}>
-            {play.playing ? '현재 시각' : '현재로'}
-          </button>
-          <input
-            type="range"
-            className="ml-2 min-w-0 flex-1 accent-leaf"
-            min={first}
-            max={source.end}
-            step={1}
-            value={Math.floor(play.now)}
-            onChange={(e) => play.seek(Number(e.target.value))}
-            disabled={first >= source.end}
-            aria-label="오늘 기록 시각"
             aria-valuetext={formatClock(play.now)}
           />
         </footer>

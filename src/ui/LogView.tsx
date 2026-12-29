@@ -40,7 +40,7 @@ interface Props {
 /** 지금까지의 기록을 직원·상태·프로젝트로 걸러 보고, 직원별 작업 시간을 비교한다 */
 export function LogView({ snap, now, projects, showMain }: Props) {
   const [chosen, setFilter] = useState<LogFilter>(NO_FILTER)
-  // 지난 시각으로 돌아가 고른 프로젝트가 목록에서 빠지면 그 필터는 쉬게 둔다
+  // 고른 프로젝트가 목록에 없으면 그 필터는 쉬게 둔다
   const filter = useMemo(
     () => (chosen.project === 'all' || projects.some((p) => p.id === chosen.project) ? chosen : { ...chosen, project: 'all' }),
     [chosen, projects],
