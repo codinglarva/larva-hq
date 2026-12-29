@@ -1,6 +1,12 @@
 # larva-hq
 CodingLarva Studio 픽셀 아트 사옥 관제 화면 (AI 에이전트 작업 상태 시각화, 프론트엔드 데모)
 
+## 바로 보기
+
+- 실시간 사옥: https://codinglarva.github.io/larva-hq/
+- 데모 재생: https://codinglarva.github.io/larva-hq/?demo
+- 모의 기록으로 보는 실시간 화면: https://codinglarva.github.io/larva-hq/?live=mock
+
 ## 실행
 
 Node 20 이상이 필요합니다.
