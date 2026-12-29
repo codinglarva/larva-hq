@@ -50,7 +50,13 @@ def register(script):
     hooks = data.setdefault("hooks", {})
     command = f'python3 "{script}"'
     for event, matcher in EVENTS.items():
-        groups = [g for g in hooks.get(event, []) if not any(h.get("command") == command for h in g.get("hooks", []))]
+        groups = []
+        for old in hooks.get(event, []):
+            rest = [h for h in old.get("hooks", []) if h.get("command") != command]
+            if rest == old.get("hooks", []):
+                groups.append(old)
+            elif rest:
+                groups.append({**old, "hooks": rest})
         group = {"hooks": [{"type": "command", "command": command, "async": True, "timeout": 5}]}
         if matcher:
             group["matcher"] = matcher

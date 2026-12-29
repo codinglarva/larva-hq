@@ -121,6 +121,14 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(config.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(config.read_text())["key"], "secret-key")
 
+        path = root / "codex" / "hooks.json"
+        data = json.loads(path.read_text())
+        data["hooks"]["SubagentStop"][0]["hooks"].append(mine["hooks"][0])
+        path.write_text(json.dumps(data))
+        install_codex.register(script)
+        stop = json.loads(path.read_text())["hooks"]["SubagentStop"]
+        self.assertEqual([g["hooks"] for g in stop], [mine["hooks"], data["hooks"]["SubagentStop"][0]["hooks"][:1]])
+
         saved = json.loads(config.read_text())
         saved["projects"] = {"~/work": "work"}
         config.write_text(json.dumps(saved))
