@@ -9,11 +9,11 @@ CodingLarva Studio 픽셀 아트 사옥 관제 화면 (AI 에이전트 작업 �
 
 ## 내 Codex 세션을 사옥에 연결하기
 
-Python 3이 필요합니다.
+Node.js 18 이상이 필요합니다. macOS, Linux, Windows에서 같은 명령을 씁니다.
 
 1. Supabase 대시보드(Edge Functions → Secrets)에서 `INGEST_KEY`를 새 무작위 값으로 바꿉니다. 값은 `openssl rand -hex 32`로 만들 수 있습니다.
-2. `python3 hooks/install_codex.py`를 실행하고 그 값을 입력합니다. 나중에 키를 바꾸면 다시 실행해 새 값을 입력합니다.
-3. `~/.config/larva-hq/config.json`의 `projects`에 폴더와 공개 별칭을 적습니다. 적지 않은 폴더는 "비공개 프로젝트"로 나옵니다.
+2. `node hooks/install-codex.mjs`를 실행하고 그 값을 입력합니다. 나중에 키를 바꾸면 다시 실행해 새 값을 입력합니다.
+3. `~/.config/larva-hq/config.json`(Windows는 `%USERPROFILE%\.config\larva-hq\config.json`)의 `projects`에 폴더와 공개 별칭을 적습니다. 적지 않은 폴더는 "비공개 프로젝트"로 나옵니다.
    ```json
    "projects": { "~/repos/larva-hq": "larva-hq" }
    ```
