@@ -3,6 +3,7 @@ import type { RoleId } from '../assets/staff'
 import { DONE_LINGER } from '../data/live'
 import { mockFeed } from '../data/mockFeed'
 import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
+import { supabaseFeed } from '../data/supabaseFeed'
 import { formatClock, headerStats, snapshot } from '../domain/derive'
 import { HeaderStats } from './HeaderStats'
 import { LogView } from './LogView'
@@ -37,15 +38,17 @@ const LINK_META: Record<Link, { label: string; color: string }> = {
   lost: { label: '연결 끊김', color: '#e5645f' },
 }
 
-/** ?live=mock 은 모의 기록을 흘리고, ?live=manual 은 빈 실시간 화면을 연다. 없으면 데모다. */
-function liveFeed(): LiveFeed | null {
-  const mode = new URLSearchParams(location.search).get('live')
-  return mode === 'mock' || mode === 'manual' ? mockFeed(mode === 'mock') : null
+/** 옵션이 없으면 Supabase의 실제 기록이다. ?demo 는 데모, ?live=mock 은 모의 기록, ?live=manual 은 빈 실시간 화면을 연다. */
+function liveFeed(): { feed: LiveFeed; real: boolean } | null {
+  const q = new URLSearchParams(location.search)
+  const mode = q.get('live')
+  if (mode === 'mock' || mode === 'manual') return { feed: mockFeed(mode === 'mock'), real: false }
+  return q.has('demo') ? null : { feed: supabaseFeed(), real: true }
 }
 
 export function App() {
-  const feed = useMemo(liveFeed, [])
-  return feed ? <LiveApp feed={feed} /> : <DemoApp />
+  const live = useMemo(liveFeed, [])
+  return live ? <LiveApp feed={live.feed} fallback={live.real} /> : <DemoApp />
 }
 
 function DemoApp() {
@@ -55,8 +58,14 @@ function DemoApp() {
   return <Shell source={source} play={play} />
 }
 
-function LiveApp({ feed }: { feed: LiveFeed }) {
+/** fallback이면 서버에 한 번도 붙지 못한 동안 데모를 보인다 */
+function LiveApp({ feed, fallback }: { feed: LiveFeed; fallback: boolean }) {
   const live = useLive(feed)
+  const [opened, setOpened] = useState(false)
+  useEffect(() => {
+    if (live.link === 'open') setOpened(true)
+  }, [live.link])
+  if (fallback && !opened && live.link === 'lost') return <DemoApp />
   return <Shell source={live.source} play={live.play} link={live.link} />
 }
 
@@ -125,7 +134,11 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
           <HeaderStats stats={stats} />
         </div>
         <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums sm:ml-0">{formatClock(play.now)}</span>
-        {source.demo && <span className="hidden whitespace-nowrap text-xs text-sub sm:inline">데모 데이터</span>}
+        {source.demo && (
+          <span className="whitespace-nowrap text-xs text-sub">
+            데모<span className="hidden sm:inline"> 데이터</span>
+          </span>
+        )}
         {link && (
           <span role="status" className="flex items-center gap-1.5 whitespace-nowrap text-xs" style={{ color: LINK_META[link].color }}>
             <i className="size-2 rounded-full" style={{ background: LINK_META[link].color }} aria-hidden="true" />
