@@ -7,6 +7,20 @@ CodingLarva Studio 픽셀 아트 사옥 관제 화면 (AI 에이전트 작업 �
 - 데모 재생: https://codinglarva.github.io/larva-hq/?demo
 - 모의 기록으로 보는 실시간 화면: https://codinglarva.github.io/larva-hq/?live=mock
 
+## 내 Codex 세션을 사옥에 연결하기
+
+Python 3이 필요합니다.
+
+1. Supabase 대시보드(Edge Functions → Secrets)에서 `INGEST_KEY`를 새 무작위 값으로 바꿉니다. 값은 `openssl rand -hex 32`로 만들 수 있습니다.
+2. `python3 hooks/install_codex.py`를 실행하고 그 값을 입력합니다.
+3. `~/.config/larva-hq/config.json`의 `projects`에 폴더와 공개 별칭을 적습니다. 적지 않은 폴더는 "비공개 프로젝트"로 나옵니다.
+   ```json
+   "projects": { "~/repos/larva-hq": "larva-hq" }
+   ```
+4. Codex를 열고 `/hooks`에서 새 훅을 신뢰합니다. 신뢰하지 않은 훅은 실행되지 않습니다.
+
+그 뒤로는 평소대로 Codex를 쓰면 됩니다. `implementer`, `verifier` 같은 역할을 부를 때마다 해당 직원이 움직입니다. 메인 세션이 직접 한 작업은 나오지 않습니다. 훅은 역할, 상태, 별칭, 세션 해시만 보냅니다.
+
 ## 실행
 
 Node 20 이상이 필요합니다.
