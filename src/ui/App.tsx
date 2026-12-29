@@ -38,12 +38,12 @@ const LINK_META: Record<Link, { label: string; color: string }> = {
   lost: { label: '연결 끊김', color: '#e5645f' },
 }
 
-/** 옵션이 없으면 Supabase의 실제 기록이다. ?demo 는 데모, ?live=mock 은 모의 기록, ?live=manual 은 빈 실시간 화면을 연다. */
+/** 옵션이 없으면 Supabase의 실제 기록이다. ?demo 와 데모 재생 옵션(?t, ?pause)은 데모, ?live=mock 은 모의 기록, ?live=manual 은 빈 실시간 화면을 연다. */
 function liveFeed(): { feed: LiveFeed; real: boolean } | null {
   const q = new URLSearchParams(location.search)
   const mode = q.get('live')
   if (mode === 'mock' || mode === 'manual') return { feed: mockFeed(mode === 'mock'), real: false }
-  return q.has('demo') ? null : { feed: supabaseFeed(), real: true }
+  return q.has('demo') || q.has('t') || q.has('pause') ? null : { feed: supabaseFeed(), real: true }
 }
 
 export function App() {
