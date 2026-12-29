@@ -1,6 +1,6 @@
 # 실시간 연동
 
-상태: 계획 확정, 구현 전. 아래 경로와 이름 중 "예정"으로 적은 것은 아직 없다.
+상태: 슬라이스 1(화면의 실시간 소스)과 2(수집 서버)까지 구현하고 Supabase 프로젝트 `wiyjolrsxeenmsutdbxl`에 올렸다. 3~5는 구현 전이다.
 
 ## 목표
 
@@ -28,8 +28,8 @@
 
 ### 흐름
 
-1. 내 PC의 훅 스크립트가 훅 입력에서 필요한 값만 골라 Supabase Edge Function `ingest`(예정)로 보낸다.
-2. `ingest`가 수집 키와 값 형식을 검사하고 `events` 테이블(예정)에 넣는다.
+1. 내 PC의 훅 스크립트가 훅 입력에서 필요한 값만 골라 Supabase Edge Function `ingest`로 보낸다.
+2. `ingest`가 수집 키와 값 형식을 검사하고 `events` 테이블에 넣는다.
 3. 화면은 공개 키로 오늘 기록을 읽고, 새 기록을 Realtime으로 받는다.
 
 ### PC를 떠나는 값
@@ -74,6 +74,41 @@
 - 네트워크가 끊기거나 Supabase 프로젝트가 멈춰도 훅은 에이전트 세션을 막거나 늦추지 않는다.
 - Supabase 무료 프로젝트는 7일간 DB 활동이 적으면 멈춘다. 멈추면 화면은 데모로 바뀌고 대시보드에서 직접 재개한다.
 - 역할을 부르지 않고 메인 세션이 직접 한 작업은 사옥에 나타나지 않는다.
+
+## 수집 서버 (슬라이스 2)
+
+- 테이블과 권한: [`supabase/migrations/20261228000000_events.sql`](../../supabase/migrations/20261228000000_events.sql). 공개 키는 한국 시각으로 오늘 기록만 읽는다. 매일 00:05에 어제까지의 기록을 지운다.
+- 수집 함수: [`supabase/functions/ingest`](../../supabase/functions/ingest/index.ts). 검사 규칙은 [`validate.ts`](../../supabase/functions/ingest/validate.ts)에 있다.
+- 시각은 훅이 보내지 않고 DB가 받은 때로 적는다.
+- Realtime 구독은 채널이 `SUBSCRIBED`가 된 뒤에도 `Subscribed to PostgreSQL` 알림이 오기 전(실측 수 초)에는 기록을 전달하지 않는다. 화면은 그 알림 뒤에 오늘 기록을 한 번 더 읽어야 한다(슬라이스 3).
+
+요청:
+
+```
+POST https://<프로젝트 ID>.supabase.co/functions/v1/ingest
+x-ingest-key: <수집 키>
+content-type: application/json
+
+{"session":"a3f1c29b7d504e68","role":"implementer","status":"working","project":"larva-hq"}
+```
+
+| 응답 | 뜻 |
+|---|---|
+| 201 | 저장했다 |
+| 400 | JSON이 아니거나, 정해지지 않은 필드가 있거나, 값이 규칙에 맞지 않는다 |
+| 401 | 수집 키가 없거나 틀리다 |
+| 405, 413 | POST가 아니다, 본문이 1KB를 넘는다 |
+
+- `session`: 16~64자 16진수. `project`: 글자·숫자·공백·`.`·`_`·`-`로 1~40자, 생략할 수 있다.
+
+올리기(Supabase CLI):
+
+```
+supabase link --project-ref <프로젝트 ID>
+supabase db push --remote
+supabase secrets set INGEST_KEY=<무작위 값> --remote
+supabase functions deploy ingest --remote
+```
 
 ## 슬라이스와 통과 기준
 
