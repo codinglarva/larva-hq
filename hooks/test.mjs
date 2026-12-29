@@ -127,7 +127,9 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   const root = temp()
   process.env.LARVA_HQ_HOME = path.join(root, 'hq')
   process.env.CODEX_HOME = path.join(root, 'codex')
-  const { installScript, installConfig, register } = await import('./install-codex.mjs')
+  const { installScript, installConfig, register, nodeCommand } = await import('./install-codex.mjs')
+  assert.equal(nodeCommand('win32'), 'node')
+  assert.equal(nodeCommand('darwin'), `"${process.execPath}"`)
   const file = path.join(root, 'codex', 'hooks.json')
   const read = (name) => JSON.parse(fs.readFileSync(name, 'utf8'))
   const mine = { hooks: [{ type: 'command', command: 'echo mine' }] }
@@ -145,7 +147,7 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   assert.deepEqual(Object.keys(hooks).sort().map((event) => hooks[event].length), [1, 2, 1, 1])
   assert.deepEqual(hooks.PostToolUse[0], mine)
   assert.ok(hooks.SubagentStart[0].matcher.includes('implementer'))
-  assert.equal(hooks.SubagentStart[0].hooks[0].command, `"${process.execPath}" "${script}"`)
+  assert.equal(hooks.SubagentStart[0].hooks[0].command, `${nodeCommand()} "${script}"`)
   if (process.platform !== 'win32') assert.equal(fs.statSync(config).mode & 0o777, 0o600)
   assert.equal(read(config).key, 'secret-key')
 
@@ -154,7 +156,7 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   data.hooks.SubagentStop[0].hooks.push(mine.hooks[0])
   fs.writeFileSync(file, JSON.stringify(data))
   register(script)
-  assert.deepEqual(read(file).hooks.SubagentStop.map((group) => group.hooks.map((hook) => hook.command)), [['echo mine'], [`"${process.execPath}" "${script}"`]])
+  assert.deepEqual(read(file).hooks.SubagentStop.map((group) => group.hooks.map((hook) => hook.command)), [['echo mine'], [`${nodeCommand()} "${script}"`]])
 
   const saved = { ...read(config), projects: { '~/work': 'work' } }
   fs.writeFileSync(config, JSON.stringify(saved))

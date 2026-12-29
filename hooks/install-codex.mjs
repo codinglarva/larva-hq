@@ -39,13 +39,16 @@ export async function installConfig(ask) {
   return [file, '새로 만듦']
 }
 
+/** 훅에 적을 Node 실행 명령. 훅이 도는 셸의 PATH에 node가 없을 수 있어 전체 경로를 적는다.
+ * Windows는 Codex가 훅을 cmd나 PowerShell로 돌리는데, PowerShell은 따옴표로 시작하는 명령을 실행하지 못해 이름만 적는다. */
+export const nodeCommand = (platform = process.platform) => (platform === 'win32' ? 'node' : `"${process.execPath}"`)
+
 /** 기존 훅은 그대로 두고 Larva HQ 훅만 넣거나 바꾼다. */
 export function register(script) {
   const file = path.join(codex(), 'hooks.json')
   const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
   data.hooks ??= {}
-  // 설치에 쓴 Node의 전체 경로를 적는다. 훅이 도는 셸의 PATH에 node가 없을 수 있다.
-  const command = `"${process.execPath}" "${script}"`
+  const command = `${nodeCommand()} "${script}"`
   const ours = (hook) => String(hook.command ?? '').endsWith(`"${script}"`)
   for (const [event, matcher] of Object.entries(EVENTS)) {
     const groups = []
