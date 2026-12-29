@@ -121,6 +121,15 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(config.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(config.read_text())["key"], "secret-key")
 
+        saved = json.loads(config.read_text())
+        saved["projects"] = {"~/work": "work"}
+        config.write_text(json.dumps(saved))
+        install_codex.install_config(lambda prompt: "")
+        self.assertEqual(json.loads(config.read_text())["key"], "secret-key")
+        install_codex.install_config(lambda prompt: "rotated-key")
+        self.assertEqual(json.loads(config.read_text()), {**saved, "key": "rotated-key"})
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+
 
 if __name__ == "__main__":
     unittest.main()

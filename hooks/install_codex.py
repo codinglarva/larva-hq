@@ -26,15 +26,21 @@ def install_script():
 
 
 def install_config(ask):
+    """설정 파일을 만든다. 이미 있으면 별칭은 두고, 새 키를 입력했을 때만 키를 바꾼다."""
     path = HOME / "config.json"
     if path.exists():
-        return path, False
+        key = ask("수집 키(INGEST_KEY, 그대로 두려면 Enter): ").strip()
+        if key:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            config["key"] = key
+            path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return path, "키를 바꿈" if key else "기존 것 유지"
     key = ask("수집 키(INGEST_KEY): ").strip()
     if not key:
         raise SystemExit("수집 키가 비어 있어 중단합니다.")
     path.touch(mode=0o600)
     path.write_text(json.dumps({"url": INGEST, "key": key, "projects": {}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path, True
+    return path, "새로 만듦"
 
 
 def register(script):
@@ -56,10 +62,10 @@ def register(script):
 
 def main():
     script = install_script()
-    config, created = install_config(getpass.getpass)
+    config, change = install_config(getpass.getpass)
     hooks = register(script)
     print(f"훅 스크립트: {script}")
-    print(f"설정 파일: {config} ({'새로 만듦' if created else '기존 것 유지'})")
+    print(f"설정 파일: {config} ({change})")
     print(f"Codex 훅 등록: {hooks}")
     print("다음: 설정 파일의 projects에 폴더와 공개 별칭을 적고, Codex에서 /hooks 로 새 훅을 신뢰하세요.")
 
