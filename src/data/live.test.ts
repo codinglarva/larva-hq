@@ -6,6 +6,15 @@ const base = dayBase(new Date(2026, 11, 28, 14, 0).getTime())
 const at = (min: number) => base + min * 60000
 const w = (min: number, session: string, role: string, status: string, project?: string) => ({ at: at(min), session, role, status, project })
 
+describe('한국 시각 기준 하루', () => {
+  it('기기 시간대와 무관하게 한국 날짜의 09:00을 돌려준다', () => {
+    const nine = Date.parse('2026-12-29T09:00:00+09:00')
+    expect(dayBase(Date.parse('2026-12-29T00:00:00+09:00'))).toBe(nine)
+    expect(dayBase(Date.parse('2026-12-29T23:59:59+09:00'))).toBe(nine)
+    expect(dayBase(Date.parse('2026-12-28T23:59:59+09:00'))).toBe(nine - 86400000)
+  })
+})
+
 describe('실시간 기록 변환', () => {
   it('초 단위 시각을 09:00 기준 소수 분으로 바꾼다', () => {
     expect(fromWire({ at: base + 90_000, session: 's', role: 'implementer', status: 'working' }, base)?.t).toBe(1.5)
