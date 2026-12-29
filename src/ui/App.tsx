@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import logo from '../assets/logo.svg'
 import type { RoleId } from '../assets/staff'
 import { DONE_LINGER } from '../data/live'
 import { mockFeed } from '../data/mockFeed'
@@ -106,7 +107,10 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-2">
-        <h1 className="whitespace-nowrap text-lg font-bold">Larva HQ</h1>
+        <h1 className="flex items-center gap-2 whitespace-nowrap text-lg font-bold">
+          <img src={logo} alt="" className="h-6 w-9 [image-rendering:pixelated]" />
+          Larva HQ
+        </h1>
         <span className="hidden whitespace-nowrap text-xs text-sub xl:inline">CodingLarva Studio 관제실</span>
         {/* 좁은 화면에서는 화면 전환이 맨 아래 줄로 내려간다 */}
         <nav aria-label="화면" className="order-last flex w-full gap-1 sm:order-none sm:w-auto">
