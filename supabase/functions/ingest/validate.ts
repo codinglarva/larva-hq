@@ -20,7 +20,7 @@ export function checkEvent(body: unknown): Checked {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return { ok: false, error: 'body must be an object' }
   const b = body as Record<string, unknown>
   const extra = Object.keys(b).find((k) => !FIELDS.includes(k))
-  if (extra) return { ok: false, error: `unknown field: ${extra.slice(0, 20)}` }
+  if (extra !== undefined) return { ok: false, error: `unknown field: ${extra.slice(0, 20)}` }
   if (typeof b.session !== 'string' || !SESSION.test(b.session)) return { ok: false, error: 'session must be a hex hash' }
   if (typeof b.role !== 'string' || !ROLES.includes(b.role)) return { ok: false, error: 'role is not allowed' }
   if (typeof b.status !== 'string' || !STATUSES.includes(b.status)) return { ok: false, error: 'status is not allowed' }

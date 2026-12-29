@@ -35,6 +35,7 @@ describe('수집 기록 검사', () => {
     expect(bad({ project: '' })).toBe(false)
     expect(bad({ task: '프롬프트 첫 줄' })).toBe(false)
     expect(bad({ at: 0 })).toBe(false)
+    expect(bad({ '': 1 })).toBe(false)
     expect(checkEvent([good]).ok).toBe(false)
     expect(checkEvent('x').ok).toBe(false)
   })

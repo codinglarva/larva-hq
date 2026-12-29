@@ -21,6 +21,7 @@ create index events_at_idx on public.events (at);
 alter table public.events enable row level security;
 revoke all on public.events from anon, authenticated;
 grant select on public.events to anon, authenticated;
+grant select, insert on public.events to service_role;
 
 create policy "오늘 기록만 읽기" on public.events
   for select to anon, authenticated
