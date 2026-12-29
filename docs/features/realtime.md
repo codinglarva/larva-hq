@@ -1,6 +1,6 @@
 # 실시간 연동
 
-상태: 슬라이스 1(화면의 실시간 소스), 2(수집 서버), 3(화면을 Supabase에 연결)까지 구현했다. Supabase 프로젝트는 `wiyjolrsxeenmsutdbxl`이다. 4~5(훅)는 구현 전이라 실제 세션 기록은 아직 들어오지 않는다.
+상태: 슬라이스 1(화면의 실시간 소스), 2(수집 서버), 3(화면을 Supabase에 연결)까지 구현했다. Supabase 프로젝트는 `wiyjolrsxeenmsutdbxl`이다. 4(Codex 훅)는 구현했고 실제 Codex 세션에서의 확인이 남았다. 5(Claude Code 훅)는 구현 전이다.
 
 ## 목표
 
@@ -22,7 +22,7 @@
 | 공개 내용 | 상태만. 작업 내용과 폴더 이름은 보내지 않는다 | 누구나 읽을 수 있기 때문 |
 | 보관 | 당일 기록만. 매일 지운다 | 이력 분석은 범위 밖이고, 공개 키로 과거 활동 시각을 읽지 못하게 한다 |
 | 메인 세션 | 실시간 모드에서는 표시하지 않고 직원 6명만 보인다 | 사용자 선택 |
-| 첫 도구 | Claude Code, 다음 Codex | 훅이 서브에이전트 이름(`agent_type`)을 준다 |
+| 첫 도구 | Codex, 다음 Claude Code | 사용자가 가장 많이 쓰는 도구다. 둘 다 훅이 서브에이전트 이름(`agent_type`)을 준다 |
 
 ## 동작
 
@@ -113,6 +113,23 @@ supabase secrets set INGEST_KEY=<무작위 값> --remote
 supabase functions deploy ingest --remote
 ```
 
+## Codex 훅 (슬라이스 4)
+
+- 훅 스크립트: [`hooks/report.py`](../../hooks/report.py). 훅 입력에서 `agent_type`, `agent_id`, `session_id`, `cwd`, `hook_event_name`만 읽는다. 실패해도 출력 없이 0으로 끝난다.
+- 설치: [`hooks/install_codex.py`](../../hooks/install_codex.py). 스크립트를 `~/.config/larva-hq/report.py`로 복사하고, `~/.codex/hooks.json`에 네 훅을 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
+- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projects`(폴더 → 공개 별칭). 가장 깊이 일치하는 폴더의 별칭을 쓴다.
+
+| Codex 훅 | 보내는 상태 |
+|---|---|
+| `SubagentStart` | `working` (`verifier`, `reviewer`는 `review`) |
+| `PermissionRequest` | `waiting` |
+| `PostToolUse` | 입력 대기 중이었을 때만 직전의 `working` 또는 `review` |
+| `SubagentStop` | `done` |
+
+- 권한 요청을 거절해 도구가 실행되지 않으면 그 역할이 끝날 때까지 `waiting`으로 남는다.
+- `error`를 내는 훅은 아직 없다.
+- 하네스의 역할 이름이 `agent_type`에 그대로 오는지는 실제 Codex 세션으로 확인해야 한다. 문서와 훅 입력 스키마만 확인했다.
+
 ## 슬라이스와 통과 기준
 
 | # | 내용 | 통과 기준 |
@@ -120,8 +137,8 @@ supabase functions deploy ingest --remote
 | 1 | 화면의 실시간 소스: 구독할 수 있는 소스 계약, 초 단위 시계, 빈 사옥, 끊김 표시 | 모의 이벤트를 흘리면 3초 안에 직원의 상태 표시가 바뀌고 이동을 시작한다. 끊으면 끊김 표시가 뜬다. 주소 옵션으로 데모와 실시간을 바꾼다. 기존 테스트가 통과한다 |
 | 2 | Supabase 테이블, 권한, `ingest` 함수, 일일 삭제 | 수집 키가 없거나 틀린 POST는 401. 공개 키로 넣기·고치기·지우기는 거부. `/`나 `\`가 든 값과 허용 목록 밖 역할·상태는 거부. 올바른 POST는 Realtime으로 도착한다 |
 | 3 | Pages 화면을 Supabase에 연결 | 휴대폰에서 Pages 주소를 열면 PC에서 보낸 이벤트가 3초 안에 상태 표시에 반영된다. 늦게 연 기기에도 오늘 기록과 현재 상태가 나온다 |
-| 4 | Claude Code 훅과 설치 스크립트 | 실제 세션에서 `implementer`를 부르면 개발 선임이 일한다. 서브에이전트의 권한 요청에 벨이 뜬다. `events`의 모든 열에 `/`, `\`가 없고 `project`는 별칭표의 값이거나 `비공개 프로젝트`다. 네트워크를 끊어도 세션이 막히지 않는다 |
-| 5 | Codex 훅 | 4와 같은 장면이 Codex 세션에서 재현된다 |
+| 4 | Codex 훅과 설치 스크립트 | 실제 세션에서 `implementer`를 부르면 개발 선임이 일한다. 서브에이전트의 권한 요청에 벨이 뜬다. `events`의 모든 열에 `/`, `\`가 없고 `project`는 별칭표의 값이거나 `비공개 프로젝트`다. 네트워크를 끊어도 세션이 막히지 않는다 |
+| 5 | Claude Code 훅 | 4와 같은 장면이 Claude Code 세션에서 재현된다 |
 
 ## 관련 코드
 
