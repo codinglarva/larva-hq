@@ -133,8 +133,9 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   const file = path.join(root, 'codex', 'hooks.json')
   const read = (name) => JSON.parse(fs.readFileSync(name, 'utf8'))
   const mine = { hooks: [{ type: 'command', command: 'echo mine' }] }
+  const python = { hooks: [{ type: 'command', command: `python3 "${path.join(root, 'hq', 'report.py')}"` }] }
   fs.mkdirSync(path.dirname(file))
-  fs.writeFileSync(file, JSON.stringify({ hooks: { PostToolUse: [mine] } }))
+  fs.writeFileSync(file, JSON.stringify({ hooks: { PostToolUse: [mine, python], SubagentStart: [python] } }))
 
   let script, config
   for (let i = 0; i < 2; i++) {

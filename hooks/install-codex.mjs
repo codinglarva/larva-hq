@@ -49,7 +49,9 @@ export function register(script) {
   const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
   data.hooks ??= {}
   const command = `${nodeCommand()} "${script}"`
-  const ours = (hook) => String(hook.command ?? '').endsWith(`"${script}"`)
+  // 예전 Python 훅(report.py)도 함께 치운다
+  const scripts = [script, path.join(home(), 'report.py')]
+  const ours = (hook) => scripts.some((one) => String(hook.command ?? '').endsWith(`"${one}"`))
   for (const [event, matcher] of Object.entries(EVENTS)) {
     const groups = []
     for (const old of data.hooks[event] ?? []) {
