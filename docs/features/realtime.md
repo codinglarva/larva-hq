@@ -1,6 +1,6 @@
 # 실시간 연동
 
-상태: 슬라이스 1(화면의 실시간 소스)과 2(수집 서버 코드)까지 구현. 3~5는 구현 전이다.
+상태: 슬라이스 1(화면의 실시간 소스)과 2(수집 서버)까지 구현하고 Supabase 프로젝트 `wiyjolrsxeenmsutdbxl`에 올렸다. 3~5는 구현 전이다.
 
 ## 목표
 
@@ -80,6 +80,7 @@
 - 테이블과 권한: [`supabase/migrations/20261228000000_events.sql`](../../supabase/migrations/20261228000000_events.sql). 공개 키는 한국 시각으로 오늘 기록만 읽는다. 매일 00:05에 어제까지의 기록을 지운다.
 - 수집 함수: [`supabase/functions/ingest`](../../supabase/functions/ingest/index.ts). 검사 규칙은 [`validate.ts`](../../supabase/functions/ingest/validate.ts)에 있다.
 - 시각은 훅이 보내지 않고 DB가 받은 때로 적는다.
+- Realtime 구독은 채널이 `SUBSCRIBED`가 된 뒤에도 `Subscribed to PostgreSQL` 알림이 오기 전(실측 수 초)에는 기록을 전달하지 않는다. 화면은 그 알림 뒤에 오늘 기록을 한 번 더 읽어야 한다(슬라이스 3).
 
 요청:
 
@@ -104,9 +105,9 @@ content-type: application/json
 
 ```
 supabase link --project-ref <프로젝트 ID>
-supabase db push
-supabase secrets set INGEST_KEY=<무작위 값>
-supabase functions deploy ingest
+supabase db push --remote
+supabase secrets set INGEST_KEY=<무작위 값> --remote
+supabase functions deploy ingest --remote
 ```
 
 ## 슬라이스와 통과 기준
