@@ -147,7 +147,7 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   assert.deepEqual(Object.keys(hooks).sort(), ['PermissionRequest', 'PostToolUse', 'SubagentStart', 'SubagentStop'])
   assert.deepEqual(Object.keys(hooks).sort().map((event) => hooks[event].length), [1, 2, 1, 1])
   assert.deepEqual(hooks.PostToolUse[0], mine)
-  assert.ok(hooks.SubagentStart[0].matcher.includes('implementer'))
+  assert.equal(hooks.SubagentStart[0].matcher, undefined)
   assert.equal(hooks.SubagentStart[0].hooks[0].command, `${nodeCommand()} "${script}"`)
   if (process.platform !== 'win32') assert.equal(fs.statSync(config).mode & 0o777, 0o600)
   assert.equal(read(config).key, 'secret-key')
