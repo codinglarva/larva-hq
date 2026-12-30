@@ -9,9 +9,8 @@ import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
 const INGEST = 'https://wiyjolrsxeenmsutdbxl.supabase.co/functions/v1/ingest'
-const ROLES = 'analyst|architect|designer|implementer|verifier|reviewer'
-// 역할 이름으로 거르는 훅과, 도구 이름으로 걸러서 스크립트가 역할을 확인하는 훅
-const EVENTS = { SubagentStart: ROLES, SubagentStop: ROLES, PermissionRequest: null, PostToolUse: null }
+// 역할은 스크립트가 거른다. 여기서 거르면 여섯 역할 밖의 이름으로 불린 것을 점검(doctor)이 알 수 없다.
+const EVENTS = ['SubagentStart', 'SubagentStop', 'PermissionRequest', 'PostToolUse']
 
 const home = () => process.env.LARVA_HQ_HOME || path.join(os.homedir(), '.config', 'larva-hq')
 const codex = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
@@ -52,16 +51,14 @@ export function register(script) {
   // 예전 Python 훅(report.py)도 함께 치운다
   const scripts = [script, path.join(home(), 'report.py')]
   const ours = (hook) => scripts.some((one) => String(hook.command ?? '').endsWith(`"${one}"`))
-  for (const [event, matcher] of Object.entries(EVENTS)) {
+  for (const event of EVENTS) {
     const groups = []
     for (const old of data.hooks[event] ?? []) {
       const rest = (old.hooks ?? []).filter((hook) => !ours(hook))
       if (rest.length === (old.hooks ?? []).length) groups.push(old)
       else if (rest.length) groups.push({ ...old, hooks: rest })
     }
-    const group = { hooks: [{ type: 'command', command, async: true, timeout: 5 }] }
-    if (matcher) group.matcher = matcher
-    data.hooks[event] = [...groups, group]
+    data.hooks[event] = [...groups, { hooks: [{ type: 'command', command, async: true, timeout: 5 }] }]
   }
   fs.mkdirSync(codex(), { recursive: true })
   save(file, data)

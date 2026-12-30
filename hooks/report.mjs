@@ -63,19 +63,43 @@ function statusOf(event, waiting) {
   }
 }
 
+/** 진단용 기록(last.json)을 내 기기에만 남긴다. 역할 이름과 상태, 시각뿐이고 경로나 요청 내용은 적지 않는다. */
+function note(patch) {
+  try {
+    const file = path.join(HOME, 'last.json')
+    let last = {}
+    try {
+      last = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch {}
+    fs.mkdirSync(HOME, { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ ...last, ...patch }, null, 2) + '\n', { mode: 0o600 })
+  } catch {}
+}
+
 async function main() {
   const event = JSON.parse(fs.readFileSync(0, 'utf8'))
-  if (!event || !ROLES.includes(event.agent_type) || !event.agent_id) return
+  if (!event) return
+  const at = new Date().toISOString()
+  const name = typeof event.hook_event_name === 'string' ? event.hook_event_name.slice(0, 40) : null
+  note({ hook: { at, event: name } })
+  if (event.agent_id || event.agent_type) note({ agent: { at, event: name, agent_type: typeof event.agent_type === 'string' ? event.agent_type.slice(0, 40) : null } })
+  if (!ROLES.includes(event.agent_type) || !event.agent_id) return
   const session = sessionHash(event)
   const status = statusOf(event, path.join(HOME, 'state', session))
   if (!status) return
-  const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))
-  await fetch(config.url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-ingest-key': config.key },
-    body: JSON.stringify({ session, role: event.agent_type, status, project: alias(event.cwd, config.projects) }),
-    signal: AbortSignal.timeout(3000),
-  })
+  const sent = { at, role: event.agent_type, status }
+  try {
+    const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))
+    const res = await fetch(config.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-ingest-key': config.key },
+      body: JSON.stringify({ session, role: event.agent_type, status, project: alias(event.cwd, config.projects) }),
+      signal: AbortSignal.timeout(3000),
+    })
+    note({ sent: { ...sent, result: res.status } })
+  } catch (error) {
+    note({ sent: { ...sent, result: String(error?.name ?? 'error') } })
+  }
 }
 
 main().catch(() => {}).finally(() => process.exit(0))
