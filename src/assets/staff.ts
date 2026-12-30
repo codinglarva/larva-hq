@@ -29,5 +29,5 @@ export const STAFF: Staff[] = [
   { id: 'designer', no: '03', title: 'UX 디자인 주임', short: 'UX', accent: '#D7B9F5', dark: '#5F4C72', sprite: designer },
   { id: 'implementer', no: '04', title: '개발 선임', short: '개발', accent: '#A2E4C5', dark: '#355E50', sprite: implementer },
   { id: 'verifier', no: '05', title: 'QA 선임', short: 'QA', accent: '#F2B89F', dark: '#704F43', sprite: verifier },
-  { id: 'reviewer', no: '06', title: '코드 품질 책임자', short: '리뷰', accent: '#A9C4F5', dark: '#384C72', sprite: reviewer },
+  { id: 'reviewer', no: '06', title: '코드 리뷰 담당', short: '리뷰', accent: '#A9C4F5', dark: '#384C72', sprite: reviewer },
 ]
