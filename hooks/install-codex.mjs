@@ -42,6 +42,8 @@ export async function installConfig(ask) {
 const ALIAS = /^[\p{L}\p{N} ._-]{1,40}$/u
 
 const absolute = (folder) => path.resolve(folder.replace(/^~(?=[/\\]|$)/, os.homedir()))
+/** 상대 경로로 적은 줄은 훅이 도는 폴더마다 뜻이 달라 같은 폴더로 보지 않는다. */
+const fixed = (folder) => folder.startsWith('~') || path.isAbsolute(folder)
 const sameFolder = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
 
 /** 폴더와 공개 별칭을 물어 설정 파일에 적는다. 폴더에서 Enter를 누르면 끝난다. 적은 별칭 수를 돌려준다. */
@@ -64,7 +66,7 @@ export async function installAliases(ask, say = console.log) {
     }
     const data = JSON.parse(fs.readFileSync(file, 'utf8'))
     // 같은 폴더를 다르게 적은 옛 줄(~/ 등)이 남으면 훅이 옛 별칭을 계속 쓴다
-    const others = Object.entries(data.projects ?? {}).filter(([key]) => !sameFolder(absolute(key), folder))
+    const others = Object.entries(data.projects ?? {}).filter(([key]) => !(fixed(key) && sameFolder(absolute(key), folder)))
     save(file, { ...data, projects: { ...Object.fromEntries(others), [folder]: name } })
     say(`${folder} → ${name}`)
     count += 1

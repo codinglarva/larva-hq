@@ -176,14 +176,14 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   assert.equal(said.length, 4)
   assert.equal(await installAliases(async () => ''), 0)
 
-  // 같은 폴더를 ~/로 적은 옛 줄은 새 별칭으로 바꾼다
+  // 같은 폴더를 ~/로 적은 옛 줄은 새 별칭으로 바꾸고, 상대 경로로 적은 줄은 남긴다
   const homeProject = path.join(os.homedir(), 'larva-hq-alias-test')
   fs.mkdirSync(homeProject, { recursive: true })
   try {
-    fs.writeFileSync(config, JSON.stringify({ ...saved, projects: { '~/larva-hq-alias-test': 'old', '~/work': 'work' } }))
+    fs.writeFileSync(config, JSON.stringify({ ...saved, projects: { '~/larva-hq-alias-test': 'old', '~/work': 'work', [path.relative(process.cwd(), homeProject)]: 'relative' } }))
     const again = [homeProject, 'new', '']
     await installAliases(async () => again.shift(), () => {})
-    assert.deepEqual(read(config).projects, { '~/work': 'work', [homeProject]: 'new' })
+    assert.deepEqual(read(config).projects, { '~/work': 'work', [path.relative(process.cwd(), homeProject)]: 'relative', [homeProject]: 'new' })
   } finally {
     fs.rmdirSync(homeProject)
   }
