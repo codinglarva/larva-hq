@@ -90,7 +90,14 @@ async function main() {
   const out = await diagnose({ home, codex, cwd: process.cwd() })
   for (const { ok, text } of out) console.log(`${ok === null ? '[참고]' : ok ? '[정상]' : '[문제]'} ${text}`)
   const bad = out.filter((one) => one.ok === false).length
-  console.log(bad ? `\n문제 ${bad}건을 위에서부터 해결하세요.` : '\n설정에는 문제가 없습니다. Codex에서 역할을 부르면 사옥에 나옵니다.')
+  const ran = fs.existsSync(path.join(home, 'last.json'))
+  console.log(
+    bad
+      ? `\n문제 ${bad}건을 위에서부터 해결하세요.`
+      : ran
+        ? '\n설정에는 문제가 없습니다. Codex에서 역할을 부르면 사옥에 나옵니다.'
+        : '\n설정 파일에는 문제가 없지만 Codex가 훅을 실행하는지는 아직 확인되지 않았습니다. 위 [참고]를 확인한 뒤 Codex에서 역할을 한 번 부르고 다시 점검하세요.',
+  )
   process.exit(bad ? 1 : 0)
 }
 
