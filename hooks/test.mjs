@@ -41,7 +41,7 @@ function setup() {
     const base = { session_id: 's1', agent_id: 'a1', agent_type: 'implementer', cwd: path.join(work, 'src'), tool_input: { command: 'cat /etc/passwd' } }
     return raw(JSON.stringify({ ...base, ...event }), home)
   }
-  return { work, config, hook }
+  return { home, work, config, hook }
 }
 
 /** 훅을 한 번 돌리고, 조용히 0으로 끝났는지 확인한다. */
@@ -170,4 +170,66 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
     installScript()
     await installConfig(async () => ' ')
   })
+})
+
+test('진단 기록은 역할 이름과 상태만 내 기기에 남긴다', async () => {
+  const { home, config, hook } = setup()
+  const last = () => JSON.parse(fs.readFileSync(path.join(home, 'last.json'), 'utf8'))
+  await withServer(async (url) => {
+    config(url)
+    await hook({ hook_event_name: 'SubagentStart' })
+    await hook({ hook_event_name: 'SubagentStart', agent_type: 'default' })
+    await hook({ hook_event_name: 'PostToolUse', agent_type: null, agent_id: null })
+  })
+  const text = fs.readFileSync(path.join(home, 'last.json'), 'utf8')
+  assert.ok(!text.includes('secret') && !text.includes('passwd') && !text.includes('s1'))
+  assert.deepEqual([last().hook.event, last().agent.agent_type, last().agent.event], ['PostToolUse', 'default', 'SubagentStart'])
+  assert.deepEqual([last().sent.role, last().sent.status, last().sent.result], ['implementer', 'working', 201])
+  config('http://127.0.0.1:9/ingest')
+  await hook({ hook_event_name: 'SubagentStop' })
+  assert.deepEqual([last().sent.status, typeof last().sent.result], ['done', 'string'])
+})
+
+test('점검은 키 불일치, 훅 누락, 역할 파일 누락, 역할 이름 불일치를 짚고 기록을 남기지 않는다', async () => {
+  const { diagnose } = await import('./doctor.mjs')
+  const { register } = await import('./install-codex.mjs')
+  const root = temp()
+  const [home, codex, cwd] = ['hq', 'codex', 'work'].map((name) => path.join(root, name))
+  for (const dir of [home, codex, cwd]) fs.mkdirSync(dir)
+  const bodies = []
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => (body += chunk))
+    req.on('end', () => {
+      bodies.push(body)
+      res.writeHead(req.headers['x-ingest-key'] === 'right' ? 400 : 401).end()
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${server.address().port}/ingest`
+  const bad = async () => (await diagnose({ home, codex, cwd })).filter((one) => one.ok === false).map((one) => one.text)
+  try {
+    assert.equal((await bad()).length, 4)
+    fs.writeFileSync(path.join(home, 'report.mjs'), '')
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ url, key: 'wrong', projects: {} }))
+    const found = await bad()
+    assert.equal(found.length, 3)
+    assert.ok(found[0].includes('INGEST_KEY') && !found.join().includes('wrong'))
+
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ url, key: 'right', projects: {} }))
+    process.env.CODEX_HOME = codex
+    register(path.join(home, 'report.mjs'))
+    fs.mkdirSync(path.join(cwd, '.codex', 'agents'), { recursive: true })
+    for (const role of ['analyst', 'architect', 'designer', 'implementer', 'verifier', 'reviewer']) fs.writeFileSync(path.join(cwd, '.codex', 'agents', `${role}.toml`), '')
+    assert.deepEqual(await bad(), [])
+
+    const at = new Date().toISOString()
+    fs.writeFileSync(path.join(home, 'last.json'), JSON.stringify({ hook: { at, event: 'SubagentStart' }, agent: { at, event: 'SubagentStart', agent_type: 'default' } }))
+    const [only] = await bad()
+    assert.ok(only.includes('default') && only.includes('agent_type'))
+    assert.ok(bodies.every((body) => body === '{}'))
+  } finally {
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
