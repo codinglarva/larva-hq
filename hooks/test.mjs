@@ -127,7 +127,7 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   const root = temp()
   process.env.LARVA_HQ_HOME = path.join(root, 'hq')
   process.env.CODEX_HOME = path.join(root, 'codex')
-  const { installScript, installConfig, register, nodeCommand } = await import('./install-codex.mjs')
+  const { installScript, installConfig, installAliases, register, nodeCommand } = await import('./install-codex.mjs')
   assert.equal(nodeCommand('win32'), 'node')
   assert.equal(nodeCommand('darwin'), `"${process.execPath}"`)
   const file = path.join(root, 'codex', 'hooks.json')
@@ -165,6 +165,29 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   assert.equal(read(config).key, 'secret-key')
   await installConfig(async () => 'rotated-key')
   assert.deepEqual(read(config), { ...saved, key: 'rotated-key' })
+
+  // 없는 폴더와 경로 같은 별칭은 다시 묻고, 받은 것만 기존 별칭 옆에 적는다
+  const project = path.join(root, 'my-app')
+  fs.mkdirSync(project)
+  const answers = [path.join(root, 'missing'), project, 'a/b', project, '', project + path.sep, '내 앱', '']
+  const said = []
+  assert.equal(await installAliases(async () => answers.shift(), (line) => said.push(line)), 2)
+  assert.deepEqual(read(config), { ...saved, key: 'rotated-key', projects: { '~/work': 'work', [project]: '내 앱' } })
+  assert.equal(said.length, 4)
+  assert.equal(await installAliases(async () => ''), 0)
+
+  // 같은 폴더를 ~/로 적은 옛 줄은 새 별칭으로 바꾸고, 상대 경로로 적은 줄은 남긴다
+  const homeProject = path.join(os.homedir(), 'larva-hq-alias-test')
+  fs.mkdirSync(homeProject, { recursive: true })
+  try {
+    fs.writeFileSync(config, JSON.stringify({ ...saved, projects: { '~/larva-hq-alias-test': 'old', '~/work': 'work', [path.relative(process.cwd(), homeProject)]: 'relative' } }))
+    const again = [homeProject, 'new', '']
+    await installAliases(async () => again.shift(), () => {})
+    assert.deepEqual(read(config).projects, { '~/work': 'work', [path.relative(process.cwd(), homeProject)]: 'relative', [homeProject]: 'new' })
+  } finally {
+    fs.rmdirSync(homeProject)
+  }
+
   await assert.rejects(async () => {
     process.env.LARVA_HQ_HOME = path.join(root, 'empty')
     installScript()

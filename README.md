@@ -13,10 +13,7 @@ Node.js 18 이상이 필요합니다. macOS, Linux, Windows에서 같은 명령�
 
 1. Supabase 대시보드(Edge Functions → Secrets)에서 `INGEST_KEY`를 새 무작위 값으로 바꿉니다. 값은 `openssl rand -hex 32`로 만들 수 있습니다.
 2. `node hooks/install-codex.mjs`를 실행하고 그 값을 입력합니다. 나중에 키를 바꾸면 다시 실행해 새 값을 입력합니다.
-3. `~/.config/larva-hq/config.json`(Windows는 `%USERPROFILE%\.config\larva-hq\config.json`)의 `projects`에 폴더와 공개 별칭을 적습니다. 적지 않은 폴더는 "비공개 프로젝트"로 나옵니다.
-   ```json
-   "projects": { "~/repos/larva-hq": "larva-hq" }
-   ```
+3. 이어서 사옥에 이름을 보일 프로젝트 폴더와 공개 별칭을 묻습니다. 폴더 경로를 입력하고, 별칭은 Enter를 누르면 폴더 이름을 씁니다. 여러 개를 적을 수 있고 폴더에서 Enter를 누르면 끝납니다. 적지 않은 폴더는 "비공개 프로젝트"로 나옵니다. 나중에 더하려면 설치 명령을 다시 실행합니다(키는 Enter로 유지). 지우거나 고치려면 `~/.config/larva-hq/config.json`(Windows는 `%USERPROFILE%\.config\larva-hq\config.json`)의 `projects`를 직접 편집합니다.
 4. Codex를 열고 `/hooks`에서 새 훅을 신뢰합니다. 신뢰하지 않은 훅은 실행되지 않습니다.
 
 그 뒤로는 평소대로 Codex를 쓰면 됩니다. `implementer`, `verifier` 같은 역할을 부를 때마다 해당 직원이 움직입니다. 메인 세션이 직접 한 작업은 나오지 않습니다. 훅은 역할, 상태, 별칭, 세션 해시만 보냅니다.
