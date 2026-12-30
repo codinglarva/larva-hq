@@ -72,7 +72,7 @@ function note(patch) {
       last = JSON.parse(fs.readFileSync(file, 'utf8'))
     } catch {}
     fs.mkdirSync(HOME, { recursive: true })
-    fs.writeFileSync(file, JSON.stringify({ ...last, ...patch }, null, 2) + '\n')
+    fs.writeFileSync(file, JSON.stringify({ ...last, ...patch }, null, 2) + '\n', { mode: 0o600 })
   } catch {}
 }
 
