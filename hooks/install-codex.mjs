@@ -41,6 +41,9 @@ export async function installConfig(ask) {
 /** 수집 함수가 받는 별칭 형식과 같다. 경로 구분자는 들어갈 수 없다. */
 const ALIAS = /^[\p{L}\p{N} ._-]{1,40}$/u
 
+const absolute = (folder) => path.resolve(folder.replace(/^~(?=[/\\]|$)/, os.homedir()))
+const sameFolder = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
+
 /** 폴더와 공개 별칭을 물어 설정 파일에 적는다. 폴더에서 Enter를 누르면 끝난다. 적은 별칭 수를 돌려준다. */
 export async function installAliases(ask, say = console.log) {
   const file = path.join(home(), 'config.json')
@@ -48,7 +51,7 @@ export async function installAliases(ask, say = console.log) {
   for (;;) {
     const typed = (await ask('사옥에 이름을 보일 프로젝트 폴더 (없으면 Enter): ')).trim()
     if (!typed) return count
-    const folder = path.resolve(typed.replace(/^~(?=[/\\]|$)/, os.homedir()))
+    const folder = absolute(typed)
     if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
       say(`폴더가 없습니다: ${folder}`)
       continue
@@ -60,7 +63,9 @@ export async function installAliases(ask, say = console.log) {
       continue
     }
     const data = JSON.parse(fs.readFileSync(file, 'utf8'))
-    save(file, { ...data, projects: { ...data.projects, [folder]: name } })
+    // 같은 폴더를 다르게 적은 옛 줄(~/ 등)이 남으면 훅이 옛 별칭을 계속 쓴다
+    const others = Object.entries(data.projects ?? {}).filter(([key]) => !sameFolder(absolute(key), folder))
+    save(file, { ...data, projects: { ...Object.fromEntries(others), [folder]: name } })
     say(`${folder} → ${name}`)
     count += 1
   }
@@ -94,9 +99,10 @@ export function register(script) {
 }
 
 /** 한 줄씩 입력받는 함수를 만든다. hidden이면 입력한 글자를 화면에 보이지 않게 한다.
+ * 키가 위쪽 화살표로 다시 나오지 않게 입력 기록을 남기지 않는다.
  * 줄을 차례로 꺼내 쓰므로 입력을 파이프로 넣어도 다음 질문의 답을 잃지 않는다. */
 function reader() {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY })
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY, historySize: 0 })
   const lines = rl[Symbol.asyncIterator]()
   const echo = rl._writeToOutput
   const ask = async (prompt, hidden = false) => {
