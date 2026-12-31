@@ -122,10 +122,11 @@ function findRepo(cwd, company) {
           if (!link) return { error: true }
           gitdir = path.resolve(dir, link[1])
         }
+        if (within(gitdir, company)) return { company: true }
         let common = gitdir
         const pointer = path.join(gitdir, 'commondir')
         if (fs.existsSync(pointer)) common = path.resolve(gitdir, fs.readFileSync(pointer, 'utf8').trim())
-        if (within(gitdir, company) || within(common, company)) return { company: true }
+        if (within(common, company)) return { company: true }
         const origin = originOf(fs.readFileSync(path.join(common, 'config'), 'utf8'))
         if (origin === undefined) return { error: true }
         // 워크트리는 원래 저장소 폴더를 루트로 삼아 같은 프로젝트로 묶는다
@@ -180,7 +181,7 @@ export function classify(cwd, config) {
   if (!home) return skip('outside')
   if (!key) return skip('no-key')
   // 저장소 폴더가 있으면 그곳을, 없으면 개인 작업 폴더 바로 아래 폴더를 프로젝트 루트로 본다
-  const child = path.join(home, path.relative(home, here).split(path.sep)[0] ?? '')
+  const child = path.join(fold(home), path.relative(fold(home), fold(here)).split(path.sep)[0] ?? '')
   const root = repo && inside(split(repo.root), split(home)) ? repo.root : child
   return { kind: 'local', project: idOf('lo', key, `local:${fold(root)}`) }
 }
