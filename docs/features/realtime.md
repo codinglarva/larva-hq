@@ -39,7 +39,7 @@
 | `session` | "부모 세션 ID + 에이전트 ID"의 해시. 같은 역할을 동시에 여러 번 불러도 따로 센다 |
 | `role` | `analyst`, `architect`, `designer`, `implementer`, `verifier`, `reviewer` 중 하나 |
 | `status` | `working`, `review`, `waiting`, `done`, `idle`, `error` 중 하나 |
-| `project` | 로컬 설정 파일의 "폴더 → 별칭" 표에서 찾은 별칭. 표에 없으면 `비공개 프로젝트` |
+| `project` | 회사 폴더면 `비공개 프로젝트`. 허용한 계정의 GitHub·GitLab 저장소면 `gh1_`·`gl1_` + 32자리 익명 ID. 원격 없는 개인 폴더면 `lo1_` + 32자리 익명 ID. 그 밖은 보내지 않는다 |
 | 시각 | 이벤트가 일어난 시각 |
 
 프롬프트, 폴더 경로, 파일 이름은 보내지 않는다. 메인 세션(역할 없음) 이벤트도 보내지 않는다.
@@ -118,7 +118,14 @@ supabase functions deploy ingest --remote
 - 훅 스크립트: [`hooks/report.mjs`](../../hooks/report.mjs). Node.js 기본 기능만 쓴다. 훅 입력에서 `agent_type`, `agent_id`, `session_id`, `cwd`, `hook_event_name`만 읽는다. 실패해도 출력 없이 0으로 끝난다.
 - 설치: [`hooks/install-codex.mjs`](../../hooks/install-codex.mjs). 스크립트를 `~/.config/larva-hq/report.mjs`로 복사하고, `~/.codex/hooks.json`에 네 훅을 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
 - 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다.
-- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projects`(폴더 → 공개 별칭). 가장 깊이 일치하는 폴더의 별칭을 쓴다.
+- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projectKey`(프로젝트용 키), `company`(회사 폴더), `accounts`(허용한 계정·그룹), `personal`(개인 폴더). 예전의 `projects`(폴더 → 별칭)는 읽지 않는다.
+- 프로젝트 분류: [`hooks/project.mjs`](../../hooks/project.mjs). 수집 함수와 DB는 그대로다.
+  1. 작업 폴더가 `company` 안이면 Git을 읽지 않고 `비공개 프로젝트`. 링크를 푼 경로와 풀지 않은 경로 중 하나라도 안이면 회사로 본다.
+  2. 가장 가까운 `.git`의 설정 파일에서 `origin` 주소를 직접 읽는다(`git` 명령을 실행하지 않는다). 워크트리와 서브모듈은 `.git` 파일이 가리키는 곳을 따라간다. 읽지 못하면 보내지 않는다(`git-error`).
+  3. 주소를 `호스트/소유자…/저장소`로 정리한다. 소문자로 통일하고 인증 정보, 포트, 끝의 `.git`과 `/`를 뗀다. `github.com`, `gitlab.com`(과 두 서비스의 443 SSH 호스트)만 받는다. `accounts`의 항목과 경로 단위로 앞부분이 같아야 하며, 아니면 보내지 않는다.
+  4. ID는 `HMAC-SHA-256(projectKey, 정리한 주소)`의 앞 32자리에 `gh1_`·`gl1_`을 붙인다.
+  5. `origin`이 없으면 `personal` 안일 때만 `lo1_` ID를 만든다. 대상은 저장소 폴더, 저장소가 없으면 `personal` 바로 아래 폴더의 실제 경로다.
+- 표시 이름: [`src/data/projectNames.ts`](../../src/data/projectNames.ts)에 있으면 그 이름, 없으면 `GitHub A7F2`·`GitLab C920`·`로컬 A7F2`. 앞 네 자리가 겹치면 자릿수를 늘린다. `비공개 프로젝트`와 예전 별칭 기록은 그대로 보인다.
 
 | Codex 훅 | 보내는 상태 |
 |---|---|

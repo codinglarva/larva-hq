@@ -2,11 +2,13 @@
 // Larva HQ 훅을 Codex 사용자 설정(~/.codex/hooks.json)에 등록한다. 여러 번 실행해도 된다.
 //
 // 사용: node hooks/install-codex.mjs
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { accountParts, fingerprint } from './project.mjs'
 
 const INGEST = 'https://wiyjolrsxeenmsutdbxl.supabase.co/functions/v1/ingest'
 // 역할은 스크립트가 거른다. 여기서 거르면 여섯 역할 밖의 이름으로 불린 것을 점검(doctor)이 알 수 없다.
@@ -18,12 +20,12 @@ const save = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2
 
 export function installScript() {
   fs.mkdirSync(home(), { recursive: true })
-  const target = path.join(home(), 'report.mjs')
-  fs.copyFileSync(fileURLToPath(new URL('report.mjs', import.meta.url)), target)
-  return target
+  // report.mjs는 같은 폴더의 project.mjs를 불러 쓴다
+  for (const name of ['project.mjs', 'report.mjs']) fs.copyFileSync(fileURLToPath(new URL(name, import.meta.url)), path.join(home(), name))
+  return path.join(home(), 'report.mjs')
 }
 
-/** 설정 파일을 만든다. 이미 있으면 별칭은 두고, 새 키를 입력했을 때만 키를 바꾼다. */
+/** 설정 파일을 만든다. 이미 있으면 나머지는 두고, 새 키를 입력했을 때만 키를 바꾼다. */
 export async function installConfig(ask) {
   const file = path.join(home(), 'config.json')
   if (fs.existsSync(file)) {
@@ -34,44 +36,75 @@ export async function installConfig(ask) {
   const key = (await ask('수집 키(INGEST_KEY): ')).trim()
   if (!key) throw new Error('수집 키가 비어 있어 중단합니다.')
   fs.writeFileSync(file, '', { mode: 0o600 })
-  save(file, { url: INGEST, key, projects: {} })
+  save(file, { url: INGEST, key })
   return [file, '새로 만듦']
 }
 
-/** 수집 함수가 받는 별칭 형식과 같다. 경로 구분자는 들어갈 수 없다. */
-const ALIAS = /^[\p{L}\p{N} ._-]{1,40}$/u
+/**
+ * 프로젝트 ID를 만드는 키를 정한다. 수집 키와 따로 두어, 수집 키를 바꿔도 프로젝트 ID가 그대로다.
+ * 기기마다 같은 값을 넣어야 같은 저장소가 한 프로젝트로 보인다. 키의 지문과 한 일을 돌려준다.
+ */
+export async function installProjectKey(ask) {
+  const file = path.join(home(), 'config.json')
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const typed = (await ask(data.projectKey ? '프로젝트용 키 (그대로 두려면 Enter): ' : '프로젝트용 키 (다른 기기에서 쓰는 값을 붙여 넣기. 처음이면 Enter로 새로 만듦): ')).trim()
+  const projectKey = typed || data.projectKey || randomBytes(32).toString('hex')
+  if (projectKey !== data.projectKey) save(file, { ...data, projectKey })
+  return [fingerprint(projectKey), typed ? '입력한 값으로 바꿈' : data.projectKey ? '기존 것 유지' : '새로 만듦']
+}
 
 const absolute = (folder) => path.resolve(folder.replace(/^~(?=[/\\]|$)/, os.homedir()))
-/** 상대 경로로 적은 줄은 훅이 도는 폴더마다 뜻이 달라 같은 폴더로 보지 않는다. */
-const fixed = (folder) => folder.startsWith('~') || path.isAbsolute(folder)
 const sameFolder = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
 
-/** 폴더와 공개 별칭을 물어 설정 파일에 적는다. 폴더에서 Enter를 누르면 끝난다. 적은 별칭 수를 돌려준다. */
-export async function installAliases(ask, say = console.log) {
+/** 질문을 되풀이해 설정의 목록 하나에 더한다. Enter를 누르면 끝난다. 이미 있던 것은 두고, 더한 수를 돌려준다. */
+async function addTo(field, prompt, parse, same, ask, say) {
   const file = path.join(home(), 'config.json')
   let count = 0
   for (;;) {
-    const typed = (await ask('사옥에 이름을 보일 프로젝트 폴더 (없으면 Enter): ')).trim()
+    const typed = (await ask(prompt)).trim()
     if (!typed) return count
-    const folder = absolute(typed)
-    if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
-      say(`폴더가 없습니다: ${folder}`)
-      continue
-    }
-    const base = path.basename(folder)
-    const name = (await ask(`공개 별칭 (Enter: ${base}): `)).trim() || base
-    if (!ALIAS.test(name)) {
-      say('별칭은 글자, 숫자, 공백, 점, 밑줄, 붙임표로 40자까지 씁니다.')
+    const [value, problem] = parse(typed)
+    if (problem) {
+      say(problem)
       continue
     }
     const data = JSON.parse(fs.readFileSync(file, 'utf8'))
-    // 같은 폴더를 다르게 적은 옛 줄(~/ 등)이 남으면 훅이 옛 별칭을 계속 쓴다
-    const others = Object.entries(data.projects ?? {}).filter(([key]) => !(fixed(key) && sameFolder(absolute(key), folder)))
-    save(file, { ...data, projects: { ...Object.fromEntries(others), [folder]: name } })
-    say(`${folder} → ${name}`)
+    const list = Array.isArray(data[field]) ? data[field] : []
+    if (list.some((one) => same(one, value))) {
+      say(`이미 있습니다: ${value}`)
+      continue
+    }
+    save(file, { ...data, [field]: [...list, value] })
+    say(`더함: ${value}`)
     count += 1
   }
 }
+
+const folder = (typed) => {
+  const full = absolute(typed)
+  return fs.existsSync(full) && fs.statSync(full).isDirectory() ? [full] : [null, `폴더가 없습니다: ${full}`]
+}
+const sameTyped = (a, b) => typeof a === 'string' && sameFolder(absolute(a), b)
+
+/** 회사 폴더. 이 안의 작업은 Git을 읽지 않고 모두 "비공개 프로젝트" 하나로 보낸다. 다른 규칙보다 먼저 본다. */
+export const installCompany = (ask, say = console.log) => addTo('company', '회사 작업 폴더 (없으면 Enter): ', folder, sameTyped, ask, say)
+
+/** 프로젝트를 따로 구분해 보일 내 GitHub·GitLab 계정이나 그룹. 여기에 없는 원격 저장소는 보내지 않는다. */
+export const installAccounts = (ask, say = console.log) =>
+  addTo(
+    'accounts',
+    '내 계정이나 그룹 (예: github.com/codinglarva, 없으면 Enter): ',
+    (typed) => {
+      const parts = accountParts(typed)
+      return parts ? [parts.join('/')] : [null, 'github.com/계정 또는 gitlab.com/그룹 형태로 적습니다.']
+    },
+    (a, b) => accountParts(a)?.join('/') === b,
+    ask,
+    say,
+  )
+
+/** 원격 저장소가 없는 프로젝트도 보일 개인 작업 폴더. 이 밖의 원격 없는 폴더는 보내지 않는다. */
+export const installPersonal = (ask, say = console.log) => addTo('personal', '원격 저장소 없이 작업하는 개인 폴더 (없으면 Enter): ', folder, sameTyped, ask, say)
 
 /** 훅에 적을 Node 실행 명령. 훅이 도는 셸의 PATH에 node가 없을 수 있어 전체 경로를 적는다.
  * Windows는 Codex가 훅을 cmd나 PowerShell로 돌리는데, PowerShell은 따옴표로 시작하는 명령을 실행하지 못해 이름만 적는다. */
@@ -126,9 +159,17 @@ async function main() {
   console.log(`훅 스크립트: ${script}`)
   console.log(`설정 파일: ${config} (${change})`)
   console.log(`Codex 훅 등록: ${hooks}`)
-  const aliases = await installAliases(ask)
+  const [print, made] = await installProjectKey((prompt) => ask(prompt, true))
+  console.log(`프로젝트용 키: ${made} (지문 ${print}). 다른 기기에는 ${config}의 projectKey 값을 그대로 넣으세요.`)
+  await installCompany(ask)
+  await installAccounts(ask)
+  await installPersonal(ask)
   close()
-  console.log(`공개 별칭 ${aliases}개를 적었습니다. 적지 않은 폴더는 "비공개 프로젝트"로 나옵니다.`)
+  const data = JSON.parse(fs.readFileSync(config, 'utf8'))
+  const count = (field) => (Array.isArray(data[field]) ? data[field].length : 0)
+  console.log(`회사 폴더 ${count('company')}개, 계정 ${count('accounts')}개, 개인 폴더 ${count('personal')}개. 어디에도 해당하지 않는 폴더의 작업은 보내지 않습니다.`)
+  if (data.projects && Object.keys(data.projects).length) console.log('예전에 적은 폴더별 별칭(projects)은 더 쓰지 않습니다. 이름은 src/data/projectNames.ts에 적습니다.')
+  console.log('분류 확인: 프로젝트 폴더에서 node hooks/doctor.mjs --local')
   console.log('다음: Codex에서 /hooks 로 새 훅을 신뢰하세요.')
 }
 
