@@ -49,7 +49,8 @@ function settled(file, now, event) {
   let found = now
   try {
     const kept = event === 'SubagentStart' ? null : JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (now.kind !== 'company' && typeof kept?.kind === 'string') found = { kind: kept.kind, project: kept.project ?? null, reason: kept.reason }
+    const fine = kept?.project == null || kept.project === '비공개 프로젝트' || /^(gh|gl|lo)1_[0-9a-f]{32}$/.test(kept.project)
+    if (now.kind !== 'company' && typeof kept?.kind === 'string' && fine) found = { kind: kept.kind, project: kept.project ?? null, reason: kept.reason }
   } catch {}
   try {
     if (event === 'SubagentStop') fs.rmSync(file, { force: true })

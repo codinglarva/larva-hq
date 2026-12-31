@@ -103,7 +103,10 @@ function scan(text) {
     if (head) {
       // 옛 표기 [remote.origin]도 받는다
       ;[name, sub] = [head[1].toLowerCase(), head[2]]
-      if (name === 'remote' || name.startsWith('remote.')) out.remotes += 1
+      const remote = (name === 'remote' && sub !== undefined) || name.startsWith('remote.')
+      // 이름에 역슬래시가 든 원격은 Git이 풀어 읽은 이름을 알 수 없다
+      if (remote && sub?.includes('\\')) return null
+      if (remote) out.remotes += 1
       if (name === 'include' || name === 'includeif') out.unsure = true
       // 머리말과 같은 줄에 값을 적을 수도 있다
       rest = line.slice(head[0].length)
@@ -117,10 +120,11 @@ function scan(text) {
     if ((name === 'url' || name.startsWith('url.')) && key === 'insteadof') out.unsure = true
     const origin = (name === 'remote' && sub === 'origin') || (name === 'remote.origin' && sub === undefined)
     // 가져올 때는 첫 주소를 쓴다. 뒤에 더 적은 주소는 보내는 곳일 뿐이다
-    if (origin && key === 'url' && out.origin === null) {
-      const value = PLAIN.exec(entry[2] ?? '')
-      if (!value) return null
-      out.origin = (value[1] ?? value[2]).trim()
+    if (origin && key === 'url') {
+      const value = out.origin === null ? PLAIN.exec(entry[2] ?? '') : null
+      // 빈 주소는 앞에 적은 주소를 지우므로 어느 주소가 쓰이는지 알 수 없다
+      if (NOTHING.test(entry[2] ?? '') || (out.origin === null && !value)) return null
+      if (value) out.origin = (value[1] ?? value[2]).trim()
     }
     if (name === 'extensions' && key === 'worktreeconfig' && !OFF.includes((entry[2] ?? '').replace(/[#;].*$/, '').trim().toLowerCase())) out.perTree = true
   }
@@ -144,6 +148,14 @@ function originOf(common, gitdir) {
     }
     const tree = scan(text)
     if (!tree || tree.unsure || tree.remotes) return undefined
+  }
+  // 설정 파일 밖에 원격을 적던 옛 방식(.git/remotes, .git/branches)이 남아 있으면 읽지 않고 보내지 않는다
+  for (const old of ['remotes', 'branches']) {
+    try {
+      if (fs.readdirSync(path.join(common, old)).length) return undefined
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return undefined
+    }
   }
   return main.origin ?? (main.remotes ? 'other' : null)
 }

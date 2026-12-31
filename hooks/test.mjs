@@ -271,6 +271,9 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
     fs.symlinkSync(app, path.join(root, 'app-link'))
     assert.equal(found(path.join(root, 'app-link', 'src')).project, inited.project)
   }
+  // 원격 없이 [remote]에 기본값만 적은 저장소도 로컬 프로젝트다
+  fs.appendFileSync(path.join(repo(path.join(dev, 'defaults')), '.git', 'config'), '[remote]\n\tpushDefault = origin\n')
+  assert.equal(found(path.join(dev, 'defaults')).kind, 'local')
   // 워크트리 전용 설정을 켰어도 거기에 원격이 없으면 그대로 로컬 프로젝트다
   git(repo(path.join(dev, 'sparse')), 'config', 'extensions.worktreeConfig', 'true')
   fs.writeFileSync(path.join(dev, 'sparse', '.git', 'config.worktree'), '[core]\n\tsparseCheckout = true\n')
@@ -309,11 +312,15 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
   add('unclosed', `[remote "origin"\n\turl = ${corp}\n`)
   add('stray', 'stray words\n')
   add('continued', `[remote "origin"]\n\turl = https://github.com/me/app\\\n-secret\n`)
+  add('escaped', `[remote "ori\\gin"]\n\turl = ${corp}\n[remote "origin"]\n\turl = https://github.com/me/app\n`)
+  add('emptied', `[remote "origin"]\n\turl = https://github.com/me/app\n\turl =\n\turl = ${corp}\n`)
+  fs.mkdirSync(path.join(repo(path.join(dev, 'oldstyle')), '.git', 'remotes'), { recursive: true })
+  fs.writeFileSync(path.join(dev, 'oldstyle', '.git', 'remotes', 'origin'), `URL: ${corp}\n`)
   add('quoted', `[remote "origin"]\n\turl = "https://github.com/me/app"-secret\n`)
   add('rewritten', `[url "https://github.com/corp/"]\n\tinsteadOf = https://github.com/me/\n`)
   git(repo(path.join(dev, 'pertree')), 'config', 'extensions.worktreeConfig', 'true')
   add('pertree', `[remote "origin"]\n\turl = ${corp}\n`, 'config.worktree')
-  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'continued', 'quoted', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
+  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'continued', 'escaped', 'emptied', 'oldstyle', 'quoted', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
 })
 
 test('검수 역할은 review로 보내고, 같은 역할을 병렬로 부르면 따로 센다', async () => {
