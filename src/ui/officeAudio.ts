@@ -22,7 +22,7 @@ export interface Mixer {
   effectsVolume: number
 }
 
-/** 사용자가 소리를 켰을 때만 만든다. 진행 중인 다운로드는 같은 파일끼리 공유한다. */
+/** 소리가 켜진 경우에만 만든다. 진행 중인 다운로드는 같은 파일끼리 공유한다. */
 export class OfficeAudio {
   private context = new AudioContext()
   private music = this.context.createGain()
@@ -34,11 +34,21 @@ export class OfficeAudio {
   private cueId = 0
   private effectsOn = false
 
-  constructor(private failed: (channel: 'music' | 'effects') => void) {
+  constructor(private failed: (channel: 'music' | 'effects') => void, private onWaiting: (waiting: boolean) => void) {
     this.music.gain.value = 0
     this.fx.gain.value = 0
     this.music.connect(this.context.destination)
     this.fx.connect(this.context.destination)
+    this.context.onstatechange = () => this.onWaiting(this.context.state === 'suspended')
+  }
+
+  /** 자동 재생이 제한된 브라우저에서는 첫 사용자 입력 중에 다시 호출한다. */
+  resume() {
+    if (this.context.state !== 'suspended') return
+    this.onWaiting(true)
+    void this.context.resume().catch(() => {
+      if (this.context.state === 'suspended') this.onWaiting(true)
+    })
   }
 
   private buffer(url: string) {
@@ -68,11 +78,7 @@ export class OfficeAudio {
 
   update(settings: Mixer) {
     const { context, music, fx } = this
-    if (context.state !== 'running') {
-      void context.resume().catch(() => {
-        if (context.state !== 'closed') this.failed(settings.music ? 'music' : 'effects')
-      })
-    }
+    if (settings.music || settings.effects) this.resume()
     music.gain.setTargetAtTime(settings.musicVolume / 100, context.currentTime, 0.025)
     fx.gain.setTargetAtTime(settings.effectsVolume / 100, context.currentTime, 0.015)
     this.effectsOn = settings.effects
@@ -99,11 +105,12 @@ export class OfficeAudio {
     }
   }
 
-  cue(cue: Cue) {
-    if (!this.effectsOn || document.hidden) return
+  cue(cue: Cue, preview = false) {
+    // 재생 허용을 기다리던 중에 지난 알림을 나중에 몰아서 재생하지 않는다.
+    if (!this.effectsOn || document.hidden || (!preview && this.context.state !== 'running')) return
     const id = ++this.cueId
     void this.buffer(effects[cue]).then((buf) => {
-      if (this.cueId !== id || document.hidden) return
+      if (this.cueId !== id || document.hidden || (!preview && this.context.state !== 'running')) return
       this.effect?.stop()
       this.effect = this.play(buf, this.fx, false)
     }).catch(() => {
@@ -115,6 +122,7 @@ export class OfficeAudio {
   }
 
   dispose() {
+    this.context.onstatechange = null
     this.wanted = undefined
     this.cueId++
     void this.context.close()

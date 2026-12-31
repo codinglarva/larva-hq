@@ -23,6 +23,15 @@
 .sound-trigger:hover, .sound-trigger[data-enabled=true], .sound-trigger:has(+ :popover-open) {
   color: var(--color-leaf);
 }
+.sound-trigger[data-waiting=true] { color: var(--color-wood); }
+.sound-trigger[data-waiting=true]::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  border-block: 4px solid transparent;
+  border-left: 6px solid currentColor;
+}
 
 #sound-panel {
   position: fixed;
