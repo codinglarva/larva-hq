@@ -20,8 +20,8 @@ const save = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2
 
 export function installScript() {
   fs.mkdirSync(home(), { recursive: true })
-  // report.mjs는 같은 폴더의 project.mjs를 불러 쓴다
-  for (const name of ['project.mjs', 'report.mjs']) fs.copyFileSync(fileURLToPath(new URL(name, import.meta.url)), path.join(home(), name))
+  // report.mjs와 doctor.mjs는 같은 폴더의 project.mjs를 불러 쓴다. doctor.mjs는 어느 폴더에서든 점검하려고 함께 둔다
+  for (const name of ['project.mjs', 'report.mjs', 'doctor.mjs']) fs.copyFileSync(fileURLToPath(new URL(name, import.meta.url)), path.join(home(), name))
   return path.join(home(), 'report.mjs')
 }
 
@@ -169,7 +169,7 @@ async function main() {
   const count = (field) => (Array.isArray(data[field]) ? data[field].length : 0)
   console.log(`회사 폴더 ${count('company')}개, 계정 ${count('accounts')}개, 개인 폴더 ${count('personal')}개. 어디에도 해당하지 않는 폴더의 작업은 보내지 않습니다.`)
   if (data.projects && Object.keys(data.projects).length) console.log('예전에 적은 폴더별 별칭(projects)은 더 쓰지 않습니다. 이름은 src/data/projectNames.ts에 적습니다.')
-  console.log('분류 확인: 프로젝트 폴더에서 node hooks/doctor.mjs --local')
+  console.log(`분류 확인: 프로젝트 폴더에서 node "${path.join(home(), 'doctor.mjs')}" --local`)
   console.log('다음: Codex에서 /hooks 로 새 훅을 신뢰하세요.')
 }
 

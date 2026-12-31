@@ -3,6 +3,7 @@
 //
 // 사용: node hooks/doctor.mjs          전체 점검
 //       node hooks/doctor.mjs --local  외부 통신 없이 지금 폴더가 어떻게 분류되는지만 본다
+// 설치하면 설정 폴더(~/.config/larva-hq)에도 복사되어 다른 프로젝트 폴더에서 그 경로로 실행한다.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,7 +41,7 @@ async function checkKey(config) {
 const SKIP_TEXT = {
   'no-cwd': '작업 폴더를 알 수 없음',
   'no-key': '프로젝트용 키가 없음. node hooks/install-codex.mjs 를 실행하세요',
-  'git-error': 'Git 저장소 설정을 읽지 못함. 원격이 없는 프로젝트로 넘기지 않고 보내지 않습니다',
+  'git-error': 'Git 저장소 설정을 읽지 못했거나 실제 원격을 알 수 없음 (깨진 설정, include, 주소 바꿔 쓰기(insteadOf), 워크트리 전용 설정의 원격). 원격이 없는 프로젝트로 넘기지 않고 보내지 않습니다',
   unsupported: 'origin이 없고 다른 원격만 있거나, origin이 GitHub나 GitLab 주소가 아님 (자체 구축 Git, SSH 별칭 호스트, 로컬 경로 등)',
   'not-allowed': 'origin의 계정이나 그룹이 허용 목록(accounts)에 없음',
   outside: '원격 저장소가 없고 개인 작업 폴더(personal) 밖임',

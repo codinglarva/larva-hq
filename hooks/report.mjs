@@ -41,6 +41,26 @@ function statusOf(event, waiting) {
   }
 }
 
+/**
+ * 한 세션은 처음 정한 분류로 끝까지 보낸다. 도중에 원격을 연결해도 시작과 완료가 같은 프로젝트에 남는다.
+ * 회사 폴더로 가려지면 언제든 회사가 먼저다. 분류는 내 기기의 state 폴더에만 적고 완료하면 지운다.
+ */
+function settled(file, now, event) {
+  let found = now
+  try {
+    const kept = event === 'SubagentStart' ? null : JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (now.kind !== 'company' && typeof kept?.kind === 'string') found = { kind: kept.kind, project: kept.project ?? null, reason: kept.reason }
+  } catch {}
+  try {
+    if (event === 'SubagentStop') fs.rmSync(file, { force: true })
+    else {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify(found), { mode: 0o600 })
+    }
+  } catch {}
+  return found
+}
+
 /** 진단용 기록(last.json)을 내 기기에만 남긴다. 역할 이름과 상태, 시각뿐이고 경로나 요청 내용은 적지 않는다. */
 function note(patch) {
   try {
@@ -70,7 +90,7 @@ async function main() {
     const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))
     // 함께 설치되는 파일이 없어도 조용히 끝나도록 여기서 불러온다
     const { classify } = await import('./project.mjs')
-    const found = classify(event.cwd, config)
+    const found = settled(path.join(HOME, 'state', `${session}.project`), classify(event.cwd, config), event.hook_event_name)
     // 진단 기록에는 분류 이름과 제외 사유만 남긴다. ID, 경로, 원격 주소는 적지 않는다.
     note({ project: { at, kind: found.kind, reason: found.reason ?? null } })
     if (!found.project) return

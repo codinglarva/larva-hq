@@ -1,6 +1,6 @@
 // node --test hooks/test.mjs
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -21,6 +21,11 @@ function repo(dir, origin) {
   return dir
 }
 const ID = /^(gh|gl|lo)1_[0-9a-f]{32}$/
+// 임시 폴더 위에 .git이 있으면 모든 시험 폴더가 그 저장소 안으로 읽힌다
+for (let dir = fs.realpathSync(os.tmpdir()); ; dir = path.dirname(dir)) {
+  assert.ok(!fs.existsSync(path.join(dir, '.git')), `임시 폴더 위(${dir})에 .git이 있습니다. TMPDIR을 다른 곳으로 바꿔 실행하세요`)
+  if (path.dirname(dir) === dir) break
+}
 
 /** 받은 요청을 모으는 가짜 수집 서버 */
 async function withServer(run) {
@@ -94,6 +99,39 @@ test('한 역할의 흐름에서 역할, 상태, 익명 프로젝트 ID, 해시�
     assert.ok(!/secret|token|oauth|github/i.test(JSON.stringify(body)))
   }
   assert.equal(new Set(got.map((one) => one.body.project)).size, 1)
+})
+
+test('작업 도중 원격을 연결해도 한 세션은 처음 정한 프로젝트로 완료까지 보낸다', async () => {
+  const { home, config, hook } = setup()
+  const dev = path.join(temp(), 'dev')
+  const corp = path.join(temp(), 'corp')
+  fs.mkdirSync(corp)
+  const got = await withServer(async (url) => {
+    config(url, { accounts: ['github.com/me'], personal: [dev], company: [corp] })
+    for (const [name, origin] of [['allowed', 'https://github.com/me/new.git'], ['refused', 'https://github.com/corp/secret.git']]) {
+      const cwd = repo(path.join(dev, name))
+      await hook({ hook_event_name: 'SubagentStart', agent_id: name, cwd })
+      git(cwd, 'remote', 'add', 'origin', origin)
+      await hook({ hook_event_name: 'SubagentStop', agent_id: name, cwd })
+      // 완료한 뒤의 새 세션은 지금의 원격으로 다시 가린다
+      await hook({ hook_event_name: 'SubagentStart', agent_id: `${name}-next`, cwd })
+    }
+    // 보내지 않기로 한 세션은 끝까지 보내지 않고, 회사 폴더로 옮겨 가면 회사가 먼저다
+    const cwd = repo(path.join(dev, 'late'), 'https://github.com/corp/secret.git')
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'late', cwd })
+    git(cwd, 'remote', 'set-url', 'origin', 'https://github.com/me/new.git')
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'late', cwd })
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'moved', cwd: path.join(dev, 'allowed') })
+    await hook({ hook_event_name: 'SubagentStop', agent_id: 'moved', cwd: corp })
+  })
+  const seen = got.map((one) => `${one.body.status} ${one.body.project.slice(0, 3)}`)
+  assert.deepEqual(seen, ['working lo1', 'done lo1', 'working gh1', 'working lo1', 'done lo1', 'working gh1', 'done 비공개'])
+  assert.equal(got[0].body.project, got[1].body.project)
+  assert.equal(got[3].body.project, got[4].body.project)
+  // 세션별 기록은 완료하면 지워지고, 남은 것에도 경로와 주소가 없다
+  const left = fs.readdirSync(path.join(home, 'state'))
+  assert.equal(left.length, 2)
+  for (const name of left) assert.ok(!/github|corp|dev|\//.test(fs.readFileSync(path.join(home, 'state', name), 'utf8')))
 })
 
 test('회사 폴더는 Git을 읽지 않고 비공개 프로젝트 하나로 보내며, 허용한 개인 계정보다 먼저 본다', async () => {
@@ -230,6 +268,18 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
     fs.symlinkSync(app, path.join(root, 'app-link'))
     assert.equal(found(path.join(root, 'app-link', 'src')).project, inited.project)
   }
+  // 워크트리 전용 설정을 켰어도 거기에 원격이 없으면 그대로 로컬 프로젝트다
+  git(repo(path.join(dev, 'sparse')), 'config', 'extensions.worktreeConfig', 'true')
+  fs.writeFileSync(path.join(dev, 'sparse', '.git', 'config.worktree'), '[core]\n\tsparseCheckout = true\n')
+  assert.equal(found(path.join(dev, 'sparse')).kind, 'local')
+  // 개인 폴더가 겹쳐 있으면 적은 순서와 상관없이 가장 깊은 폴더 아래에서 프로젝트를 나눈다
+  const inner = path.join(dev, 'hackathon')
+  for (const name of ['a', 'b']) fs.mkdirSync(path.join(inner, name), { recursive: true })
+  for (const personal of [[dev, inner], [inner, dev]]) {
+    const [a, b] = ['a', 'b'].map((name) => classify(path.join(inner, name), { ...config, personal }).project)
+    assert.notEqual(a, b)
+    assert.equal(a, classify(path.join(inner, 'a'), { ...config, personal: [inner] }).project)
+  }
   // origin 없이 다른 원격만 있는 저장소는 로컬로 넘기지 않는다
   git(repo(path.join(dev, 'upstream-only')), 'remote', 'add', 'upstream', 'https://git.company.example/team/app.git')
   assert.deepEqual(found(path.join(dev, 'upstream-only')), { kind: 'skip', project: null, reason: 'unsupported' })
@@ -247,7 +297,16 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
   // 설정 파일이 깨졌거나 다른 파일을 끌어오면 원격이 있는지 알 수 없다
   fs.writeFileSync(path.join(repo(path.join(dev, 'garbled')), '.git', 'config'), 'not a config')
   fs.appendFileSync(path.join(repo(path.join(dev, 'included')), '.git', 'config'), '[include]\n\tpath = ../other\n')
-  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
+  // Git이 받지 않는 줄이 있거나, 주소를 바꿔 쓰는 규칙이 있거나, 원격이 워크트리 전용 설정에 있으면 실제 원격을 알 수 없다
+  const add = (name, text, file = 'config') => fs.appendFileSync(path.join(repo(path.join(dev, name)), '.git', file), text)
+  const corp = 'https://github.com/corp/secret.git'
+  add('unclosed', `[remote "origin"\n\turl = ${corp}\n`)
+  add('stray', 'stray words\n')
+  add('joined', `[remote "origin"] url = ${corp}\n`)
+  add('rewritten', `[url "https://github.com/corp/"]\n\tinsteadOf = https://github.com/me/\n`)
+  git(repo(path.join(dev, 'pertree')), 'config', 'extensions.worktreeConfig', 'true')
+  add('pertree', `[remote "origin"]\n\turl = ${corp}\n`, 'config.worktree')
+  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'joined', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
 })
 
 test('검수 역할은 review로 보내고, 같은 역할을 병렬로 부르면 따로 센다', async () => {
@@ -302,6 +361,11 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
     ;[config] = await installConfig(async () => 'secret-key')
     register(script)
   }
+  // 점검 스크립트도 설정 폴더에 복사되어 다른 프로젝트 폴더에서 실행된다
+  const elsewhere = path.join(root, 'elsewhere')
+  fs.mkdirSync(elsewhere)
+  const shown = spawnSync(process.execPath, [path.join(root, 'hq', 'doctor.mjs'), '--local'], { cwd: elsewhere, encoding: 'utf8', env: { ...process.env, PWD: elsewhere } }).stdout
+  assert.match(shown, /이 폴더: 보내지 않음/)
   const hooks = read(file).hooks
   assert.deepEqual(Object.keys(hooks).sort(), ['PermissionRequest', 'PostToolUse', 'SubagentStart', 'SubagentStop'])
   assert.deepEqual(Object.keys(hooks).sort().map((event) => hooks[event].length), [1, 2, 1, 1])

@@ -117,11 +117,11 @@ supabase functions deploy ingest --remote
 
 - 훅 스크립트: [`hooks/report.mjs`](../../hooks/report.mjs). Node.js 기본 기능만 쓴다. 훅 입력에서 `agent_type`, `agent_id`, `session_id`, `cwd`, `hook_event_name`만 읽는다. 실패해도 출력 없이 0으로 끝난다.
 - 설치: [`hooks/install-codex.mjs`](../../hooks/install-codex.mjs). 스크립트를 `~/.config/larva-hq/report.mjs`로 복사하고, `~/.codex/hooks.json`에 네 훅을 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
-- 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다.
+- 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다. 한 번의 역할 호출은 시작할 때 정한 분류를 `state/<세션 해시>.project`에 적어 완료까지 쓰고 지운다(회사 폴더는 언제나 먼저). 설치하면 `doctor.mjs`도 설정 폴더에 복사된다.
 - 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projectKey`(프로젝트용 키), `company`(회사 폴더), `accounts`(허용한 계정·그룹), `personal`(개인 폴더). 예전의 `projects`(폴더 → 별칭)는 읽지 않는다.
 - 프로젝트 분류: [`hooks/project.mjs`](../../hooks/project.mjs). 수집 함수와 DB는 그대로다.
   1. 작업 폴더가 `company` 안이면 Git을 읽지 않고 `비공개 프로젝트`. 링크를 푼 경로와 풀지 않은 경로 중 하나라도 안이면 회사로 본다.
-  2. 가장 가까운 `.git`의 설정 파일에서 `origin` 주소를 직접 읽는다(`git` 명령을 실행하지 않는다). 워크트리와 서브모듈은 `.git` 파일이 가리키는 곳을 따라간다. 읽지 못하거나 설정이 다른 파일을 끌어오면(`include`) 보내지 않는다(`git-error`). `.git`이 회사 폴더 안의 저장소를 가리키는 워크트리도 회사로 본다. `origin` 없이 다른 원격만 있으면 보내지 않는다.
+  2. 가장 가까운 `.git`의 설정 파일에서 `origin` 주소를 직접 읽는다(`git` 명령을 실행하지 않는다). 워크트리와 서브모듈은 `.git` 파일이 가리키는 곳을 따라간다. 읽지 못하거나, Git이 받지 않는 줄이 있거나, 실제 원격을 알 수 없으면(`include`, `url.*.insteadOf`, 워크트리 전용 설정 `config.worktree`의 원격) 보내지 않는다(`git-error`). 사용자 전체 설정(`~/.gitconfig`)은 읽지 않는다. `.git`이 회사 폴더 안의 저장소를 가리키는 워크트리도 회사로 본다. `origin` 없이 다른 원격만 있으면 보내지 않는다.
   3. 주소를 `호스트/소유자…/저장소`로 정리한다. 소문자로 통일하고 인증 정보, 포트, 끝의 `.git`과 `/`를 뗀다. `github.com`, `gitlab.com`(과 두 서비스의 443 SSH 호스트)만 받는다. `accounts`의 항목과 경로 단위로 앞부분이 같아야 하며, 아니면 보내지 않는다.
   4. ID는 `HMAC-SHA-256(projectKey, 정리한 주소)`의 앞 32자리에 `gh1_`·`gl1_`을 붙인다.
   5. 원격이 하나도 없으면 `personal` 안일 때만 `lo1_` ID를 만든다. 대상은 저장소 폴더, 저장소가 없으면 `personal` 바로 아래 폴더의 실제 경로다.

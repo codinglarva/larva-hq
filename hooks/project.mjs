@@ -76,30 +76,64 @@ export function accountParts(line) {
   return [MAIN_HOST[HOSTS[parts[0]]], ...parts.slice(1)]
 }
 
+const HEAD = /^\s*\[\s*([a-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*(?:[#;].*)?$/i
+const ENTRY = /^\s*([a-z][a-z0-9-]*)\s*(?:=\s*(.*))?$/i
+const OFF = ['false', 'no', 'off', '0']
+
 /**
- * .git 설정에서 origin의 주소를 찾는다. 원격이 하나도 없으면 null.
- * origin 없이 다른 원격만 있으면 'other', 설정 파일로 볼 수 없거나 다른 파일을 끌어와 알 수 없으면 undefined.
+ * .git 설정을 한 줄씩 읽는다. Git이 받지 않을 줄이 하나라도 있으면 null.
+ * - origin: origin의 주소. 없으면 null
+ * - remotes: 원격 구역의 수
+ * - unsure: 다른 파일을 끌어오거나(include) 주소를 바꿔 쓰는(url.*.insteadOf) 구역이 있어 실제 원격을 알 수 없음
+ * - perTree: 워크트리마다 따로 두는 설정(config.worktree)을 쓰는 저장소
  */
-function originOf(text) {
-  let [section, heads, remotes, includes, found] = [false, 0, 0, 0, null]
-  for (const line of text.split(/\r?\n/)) {
-    const head = /^\s*\[\s*([^\s\]"]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/.exec(line)
+function scan(text) {
+  const out = { origin: null, remotes: 0, unsure: false, perTree: false }
+  let name = null
+  let sub
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (/^\s*(?:[#;].*)?$/.test(line)) continue
+    const head = HEAD.exec(line)
     if (head) {
       // 옛 표기 [remote.origin]도 받는다
-      const name = head[1].toLowerCase()
-      heads += 1
-      if (name === 'remote' || name.startsWith('remote.')) remotes += 1
-      if (name === 'include' || name === 'includeif') includes += 1
-      section = (name === 'remote' && head[2] === 'origin') || (name === 'remote.origin' && head[2] === undefined)
+      ;[name, sub] = [head[1].toLowerCase(), head[2]]
+      if (name === 'remote' || name.startsWith('remote.')) out.remotes += 1
+      if (name === 'include' || name === 'includeif' || name === 'url' || name.startsWith('url.')) out.unsure = true
       continue
     }
+    const entry = ENTRY.exec(line)
+    // 구역 밖의 값, 알 수 없는 줄, 다음 줄로 이어지는 값은 읽지 못한 것으로 친다
+    if (!entry || name === null || /\\\s*$/.test(line)) return null
+    const key = entry[1].toLowerCase()
     // 따옴표 밖의 #과 ; 뒤는 주석이다
-    const url = section && found === null && /^\s*url\s*=\s*(?:"([^"]*)"|([^#;]*))/i.exec(line)
-    if (url) found = (url[1] ?? url[2]).trim()
+    const value = /^(?:"([^"]*)"|([^#;]*))/.exec(entry[2] ?? '')
+    const said = (value[1] ?? value[2]).trim()
+    if (name === 'extensions' && key === 'worktreeconfig' && !OFF.includes(said.toLowerCase())) out.perTree = true
+    const origin = (name === 'remote' && sub === 'origin') || (name === 'remote.origin' && sub === undefined)
+    if (origin && key === 'url' && out.origin === null) out.origin = said
   }
-  // 끌어온 파일이 origin을 바꿀 수 있어, include가 있으면 적힌 origin도 믿지 않는다
-  if (!heads || includes) return undefined
-  return found ?? (remotes ? 'other' : null)
+  return out
+}
+
+/**
+ * 저장소 설정에서 origin의 주소를 찾는다. 원격이 하나도 없으면 null.
+ * origin 없이 다른 원격만 있으면 'other', 실제 원격을 알 수 없으면 undefined.
+ */
+function originOf(common, gitdir) {
+  const main = scan(fs.readFileSync(path.join(common, 'config'), 'utf8'))
+  if (!main || main.unsure) return undefined
+  if (main.perTree) {
+    // 워크트리 전용 설정에 원격이 적혀 있으면 어느 쪽이 쓰이는지 가리지 않고 보내지 않는다
+    let text = ''
+    try {
+      text = fs.readFileSync(path.join(gitdir, 'config.worktree'), 'utf8')
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return undefined
+    }
+    const tree = scan(text)
+    if (!tree || tree.unsure || tree.remotes) return undefined
+  }
+  return main.origin ?? (main.remotes ? 'other' : null)
 }
 
 /**
@@ -130,7 +164,7 @@ function findRepo(cwd, company) {
         const pointer = path.join(gitdir, 'commondir')
         if (fs.existsSync(pointer)) common = path.resolve(gitdir, fs.readFileSync(pointer, 'utf8').trim())
         if (within(common, company)) return { company: true }
-        const origin = originOf(fs.readFileSync(path.join(common, 'config'), 'utf8'))
+        const origin = originOf(common, gitdir)
         if (origin === undefined) return { error: true }
         // 워크트리는 원래 저장소 폴더를 루트로 삼아 같은 프로젝트로 묶는다
         const root = common !== gitdir && path.basename(common) === '.git' ? path.dirname(common) : dir
@@ -180,7 +214,11 @@ export function classify(cwd, config) {
     return { kind: 'git', project: idOf(prefix, key, full.join('/')) }
   }
 
-  const home = list(config?.personal).map((folder) => real(expand(folder))).find((root) => inside(split(here), split(root)))
+  // 개인 폴더가 겹쳐 있으면 가장 깊은 것을 기준으로 삼는다
+  const home = list(config?.personal)
+    .map((folder) => real(expand(folder)))
+    .filter((root) => inside(split(here), split(root)))
+    .sort((a, b) => split(b).length - split(a).length)[0]
   if (!home) return skip('outside')
   if (!key) return skip('no-key')
   // 저장소 폴더가 있으면 그곳을, 없으면 개인 작업 폴더 바로 아래 폴더를 프로젝트 루트로 본다
