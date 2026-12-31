@@ -26,7 +26,9 @@ Node.js 18 이상이 필요합니다. macOS, Linux, Windows에서 같은 명령�
 
 ### 사장님 동작 켜기
 
-오른쪽 사장실의 **사장님 ▾**에서 출근, 업무, 업무 지시, Guide 학습, 휴식, 퇴근을 미리 볼 수 있습니다. 미리보기는 이 화면 안에서만 재생합니다. [모의 실시간 사옥](https://codinglarva.github.io/larva-hq/?live=mock)에서는 대화부터 Guide 학습까지 자동으로 재생합니다.
+[실시간 사옥](https://codinglarva.github.io/larva-hq/)에서 사장님은 Codex 훅 신호에 따라 움직입니다. 이름표는 상태만 표시합니다.
+
+[데모 사옥](https://codinglarva.github.io/larva-hq/?demo)에서만 **사장님 ▾**을 눌러 출근, 업무, 업무 지시, Guide 학습, 휴식, 퇴근을 미리 볼 수 있습니다. [모의 실시간 사옥](https://codinglarva.github.io/larva-hq/?live=mock)에서는 같은 동작이 모의 신호에 따라 자동으로 재생됩니다.
 
 실제 대화 연동은 기기마다 선택합니다. [서버에 사장님 신호를 한 번 반영](docs/features/realtime.md#사장님-신호-배포)한 다음 기존 설치 폴더에서 실행합니다. 키와 폴더 설정은 유지됩니다.
 

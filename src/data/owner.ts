@@ -3,10 +3,7 @@ import { dayBase } from './live'
 import type { WireEvent } from './source'
 
 export type OwnerState = OwnerAction | 'away'
-export interface LiveOwner {
-  state: OwnerState
-  revision: number
-}
+
 const ACTIVE_LIMIT = 10 * 60_000
 const COFFEE = 2 * 60_000
 const WALK = 3500

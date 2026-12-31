@@ -3,11 +3,24 @@ import { OWNER_SEAT } from '../assets/layout'
 import type { OwnerState } from '../data/owner'
 import { OWNER_ACTIONS, type OwnerAction } from '../office/paintOwner'
 
-/** 이름표에서 고른 동작은 이 창의 사장실에만 반영한다. */
-export function OwnerPreview({ scale, action: current, onPlay }: { scale: number; action: OwnerState; onPlay: (action: OwnerAction) => void }) {
+const labelPosition = (scale: number) => ({ left: (OWNER_SEAT.x - 7) * scale, top: (OWNER_SEAT.y - 39) * scale })
+const labelClass = (scale: number) =>
+  `absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded border border-[#49321d] bg-[#ffdc8c] font-bold text-[#352715] shadow-sm ${scale < 1 ? 'px-1 py-0.5 text-[10px]' : 'px-2 py-1 text-xs'}`
+
+export function OwnerLabel({ scale, action }: { scale: number; action: OwnerState }) {
+  return (
+    <span className={`pointer-events-none ${labelClass(scale)}`} style={labelPosition(scale)} data-owner={action}>
+      사장님<span className="sr-only"> · {action === 'away' ? '부재' : OWNER_ACTIONS[action]}</span>
+    </span>
+  )
+}
+
+/** 직접 고른 동작은 데모의 이름표 안에서만 관리한다. */
+export function OwnerPreview({ scale, onPlay }: { scale: number; onPlay: (action: OwnerAction) => void }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const label = current === 'away' ? '부재' : OWNER_ACTIONS[current]
+  const [current, setCurrent] = useState<OwnerAction>('work')
+  const label = OWNER_ACTIONS[current]
   const close = () => {
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
@@ -34,8 +47,8 @@ export function OwnerPreview({ scale, action: current, onPlay }: { scale: number
         aria-description={label}
         title={`사장님 · ${label} · 동작 미리보기`}
         onClick={() => setOpen(!open)}
-        style={{ left: (OWNER_SEAT.x - 7) * scale, top: (OWNER_SEAT.y - 39) * scale }}
-        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full cursor-pointer whitespace-nowrap rounded border border-[#49321d] bg-[#ffdc8c] font-bold text-[#352715] shadow-sm hover:bg-[#fff0b4] focus-visible:outline-2 focus-visible:outline-white ${scale < 1 ? 'px-1 py-0.5 text-[10px]' : 'px-2 py-1 text-xs'}`}
+        style={labelPosition(scale)}
+        className={`pointer-events-auto cursor-pointer hover:bg-[#fff0b4] focus-visible:outline-2 focus-visible:outline-white ${labelClass(scale)}`}
       >
         사장님 <span aria-hidden="true">▾</span>
       </button>
@@ -57,6 +70,7 @@ export function OwnerPreview({ scale, action: current, onPlay }: { scale: number
                 aria-pressed={current === action}
                 className="h-9 cursor-pointer whitespace-nowrap rounded border border-line bg-panel hover:border-leaf aria-pressed:border-leaf aria-pressed:text-leaf"
                 onClick={() => {
+                  setCurrent(action)
                   onPlay(action)
                   close()
                 }}

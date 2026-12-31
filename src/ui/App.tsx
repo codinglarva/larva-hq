@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import logo from '../assets/logo.svg'
 import type { RoleId } from '../assets/staff'
 import { DONE_LINGER } from '../data/live'
-import type { LiveOwner } from '../data/owner'
+import type { OwnerState } from '../data/owner'
 import { mockFeed } from '../data/mockFeed'
 import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
 import { supabaseFeed } from '../data/supabaseFeed'
@@ -41,16 +41,16 @@ const LINK_META: Record<Link, { label: string; color: string }> = {
 }
 
 /** 옵션이 없으면 Supabase의 실제 기록이다. ?demo 와 데모 재생 옵션(?t, ?pause)은 데모, ?live=mock 은 모의 기록, ?live=manual 은 빈 실시간 화면을 연다. */
-function liveFeed(): { feed: LiveFeed; real: boolean } | null {
+function liveFeed(): LiveFeed | null {
   const q = new URLSearchParams(location.search)
   const mode = q.get('live')
-  if (mode === 'mock' || mode === 'manual') return { feed: mockFeed(mode === 'mock'), real: false }
-  return q.has('demo') || q.has('t') || q.has('pause') ? null : { feed: supabaseFeed(), real: true }
+  if (mode === 'mock' || mode === 'manual') return mockFeed(mode === 'mock')
+  return q.has('demo') || q.has('t') || q.has('pause') ? null : supabaseFeed()
 }
 
 export function App() {
   const live = useMemo(liveFeed, [])
-  return live ? <LiveApp feed={live.feed} fallback={live.real} /> : <DemoApp />
+  return live ? <LiveApp feed={live} /> : <DemoApp />
 }
 
 function DemoApp() {
@@ -60,19 +60,14 @@ function DemoApp() {
   return <Shell source={source} play={play} />
 }
 
-/** fallback이면 서버에 한 번도 붙지 못한 동안 데모를 보인다 */
-function LiveApp({ feed, fallback }: { feed: LiveFeed; fallback: boolean }) {
+/** 연결을 기다리는 동안에도 실제 사옥을 유지한다. */
+function LiveApp({ feed }: { feed: LiveFeed }) {
   const live = useLive(feed)
-  const [opened, setOpened] = useState(false)
-  useEffect(() => {
-    if (live.link === 'open') setOpened(true)
-  }, [live.link])
-  if (fallback && !opened && live.link === 'lost') return <DemoApp />
   return <Shell source={live.source} play={live.play} link={live.link} owner={live.owner} />
 }
 
 /** link가 있으면 실시간 화면이다 */
-function Shell({ source, play, link, owner }: { source: OfficeSource; play: Playback; link?: Link; owner?: LiveOwner }) {
+function Shell({ source, play, link, owner }: { source: OfficeSource; play: Playback; link?: Link; owner?: OwnerState }) {
   const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
   const stats = useMemo(() => headerStats(snap), [snap])
@@ -155,6 +150,7 @@ function Shell({ source, play, link, owner }: { source: OfficeSource; play: Play
       <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
         <OfficeView
           snap={snap}
+          demo={source.demo}
           owner={owner}
           now={play.now}
           jump={play.jump}
@@ -164,7 +160,7 @@ function Shell({ source, play, link, owner }: { source: OfficeSource; play: Play
           selected={selected}
           onSelect={select}
         />
-        {link && source.events.length === 0 && (owner?.state === 'away' || link !== 'open') && (
+        {link && source.events.length === 0 && (owner === 'away' || link !== 'open') && (
           <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line2 bg-bg px-3 py-1.5 text-[13px] text-sub">
             {link === 'open' ? '오늘 기록이 아직 없습니다' : link === 'lost' ? '연결이 끊겨 기록을 받지 못하고 있습니다' : '기록을 불러오는 중입니다'}
           </p>

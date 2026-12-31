@@ -2,12 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BOARD_RECT, OFFICE_H, OFFICE_W, ZONES } from '../assets/layout'
 import { STATUS_META } from '../assets/palette'
 import { STAFF, type RoleId } from '../assets/staff'
-import type { LiveOwner } from '../data/owner'
+import type { OwnerState } from '../data/owner'
 import { attentionRoles } from '../domain/derive'
 import type { Snapshot } from '../domain/types'
 import { OfficeScene } from '../office/OfficeScene'
-import type { OwnerAction } from '../office/paintOwner'
-import { OwnerPreview } from './OwnerPreview'
+import { OwnerLabel, OwnerPreview } from './OwnerPreview'
 
 type Phase = 'loading' | 'ready' | 'error'
 
@@ -32,7 +31,8 @@ function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
 
 interface Props {
   snap: Snapshot
-  owner?: LiveOwner
+  demo: boolean
+  owner?: OwnerState
   /** 09:00부터 지난 분 */
   now: number
   /** 값이 바뀌면 직원을 걷게 하지 않고 바로 배치한다 */
@@ -82,7 +82,7 @@ const SKY_PREVIEW = (() => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 })()
 
-export function OfficeView({ snap, owner, now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
+export function OfficeView({ snap, demo, owner = 'away', now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
@@ -131,19 +131,9 @@ export function OfficeView({ snap, owner, now, jump, speed, playing, reducedMoti
     lastJump.current = jump
   }, [phase, snap, now, speed, jump, playing])
 
-  const [preview, setPreview] = useState<OwnerAction | null>(null)
-  // 실시간 사옥에서만 미리보기를 자동으로 닫는다. 새 신호가 오면 즉시 실제 동작으로 돌아간다.
-  const liveState = owner?.state
-  useEffect(() => { setPreview(null) }, [liveState, owner?.revision])
   useEffect(() => {
-    if (!preview || !liveState) return
-    const timer = setTimeout(() => setPreview(null), 8000)
-    return () => clearTimeout(timer)
-  }, [liveState, preview])
-  const action = preview ?? liveState ?? 'work'
-  useEffect(() => {
-    if (phase === 'ready') sceneRef.current?.showOwner(action)
-  }, [action, phase])
+    if (phase === 'ready' && !demo) sceneRef.current?.showOwner(owner)
+  }, [demo, owner, phase])
 
   const compact = scale < 1.5
   const alerts = attentionRoles(snap).filter((id) => id !== selected).slice(0, 2)
@@ -199,10 +189,11 @@ export function OfficeView({ snap, owner, now, jump, speed, playing, reducedMoti
             e.currentTarget.style.cursor = pick(e) ? 'pointer' : ''
           }}
         />
-        <OwnerPreview scale={scale} action={action} onPlay={(next) => {
-          if (next === action) sceneRef.current?.showOwner(next)
-          setPreview(next)
-        }} />
+        {demo ? (
+          <OwnerPreview scale={scale} onPlay={(action) => sceneRef.current?.showOwner(action)} />
+        ) : (
+          <OwnerLabel scale={scale} action={owner} />
+        )}
         <ul className="sr-only">
           {STAFF.map((s) => {
             const st = snap.staff[s.id]

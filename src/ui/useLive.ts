@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { dayBase, projectsOf, todayEvents } from '../data/live'
-import { ownerAt, recentSignals, type LiveOwner } from '../data/owner'
+import { ownerAt, recentSignals, type OwnerState } from '../data/owner'
 import type { Link, LiveFeed, OfficeSource, WireEvent } from '../data/source'
 import type { Playback } from './usePlayback'
 
@@ -10,14 +10,13 @@ export interface Live {
   source: OfficeSource
   play: Playback
   link: Link
-  owner: LiveOwner
+  owner: OwnerState
 }
 
 /** 실시간 기록과 초 단위 시계. 항상 현재 시각을 따라간다. */
 export function useLive(feed: LiveFeed): Live {
   const [wire, setWire] = useState<WireEvent[]>([])
   const [signals, setSignals] = useState<WireEvent[]>([])
-  const [revision, setRevision] = useState(0)
   const [link, setLink] = useState<Link>('connecting')
   const [ms, setMs] = useState(() => Date.now())
 
@@ -30,7 +29,6 @@ export function useLive(feed: LiveFeed): Live {
           const owner = list.filter((e) => e.role === 'owner')
           if (owner.length) {
             setSignals((prev) => [...prev, ...owner])
-            setRevision((n) => n + 1)
             setMs(Date.now())
           }
         },
@@ -50,7 +48,7 @@ export function useLive(feed: LiveFeed): Live {
   const base = dayBase(ms)
   const events = useMemo(() => todayEvents(wire, base), [wire, base])
   const projects = useMemo(() => projectsOf(events), [events])
-  const owner = { state: ownerAt(signals, ms), revision }
+  const owner = ownerAt(signals, ms)
   const current = (ms - base) / 60000
   const source = useMemo<OfficeSource>(() => ({ demo: false, projects, events, end: Math.floor(current) }), [projects, events, Math.floor(current)])
 
