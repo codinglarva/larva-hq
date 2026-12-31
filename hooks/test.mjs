@@ -110,6 +110,15 @@ test('회사 폴더는 Git을 읽지 않고 비공개 프로젝트 하나로 보
   assert.deepEqual(classify(path.join(company, 'plain', 'deep'), config), hidden)
   // 이름만 비슷한 폴더는 회사 폴더가 아니다
   assert.equal(classify(repo(path.join(root, 'work2'), 'git@github.com:me/mine.git'), config).kind, 'git')
+  // 회사 저장소의 워크트리를 회사 폴더 밖에 만들어도 원래 저장소를 읽지 않고 회사로 본다
+  const fork = path.join(company, 'fork')
+  fs.writeFileSync(path.join(fork, 'a.txt'), 'a')
+  git(fork, 'add', '.')
+  git(fork, 'commit', '-q', '-m', 'first')
+  git(fork, 'worktree', 'add', '-q', '-b', 'side', path.join(root, 'fork-side'))
+  assert.deepEqual(classify(path.join(root, 'fork-side'), config), hidden)
+  // 설정을 손으로 고쳐 목록 대신 글자 하나로 적어도 규칙이 꺼지지 않는다
+  assert.deepEqual(classify(fork, { ...config, company }), hidden)
   // 프로젝트용 키가 없어도 회사 폴더의 활동은 보낸다
   assert.deepEqual(classify(company, { company: [company] }), hidden)
 
@@ -119,6 +128,9 @@ test('회사 폴더는 Git을 읽지 않고 비공개 프로젝트 하나로 보
     assert.deepEqual(classify(path.join(root, 'shortcut', 'src'), config), hidden)
     fs.symlinkSync(path.join(root, 'work2'), path.join(company, 'mine'))
     assert.deepEqual(classify(path.join(company, 'mine'), config), hidden)
+    // "링크/.."으로 적힌 경로도 실제로 가는 곳이 회사 폴더면 회사로 본다
+    fs.mkdirSync(path.join(company, 'plain'), { recursive: true })
+    assert.deepEqual(classify(`${path.join(root, 'shortcut')}/../plain`, config), hidden)
   }
 })
 
@@ -133,6 +145,7 @@ test('같은 원격 저장소는 주소 형태, 폴더, 브랜치, 워크트리,
     'ssh://git@github.com/CodingLarva/My-Harness',
     'https://user:token@github.com/codinglarva/my-harness/',
     'ssh://git@ssh.github.com:443/codinglarva/my-harness.git',
+    'git@github.com:/codinglarva/my-harness.git',
   ]
   const ids = forms.map((origin, i) => id(path.join(repo(path.join(root, `pc${i}`, 'any-name'), origin), 'src', 'deep')))
   assert.match(ids[0], /^gh1_[0-9a-f]{32}$/)
@@ -173,6 +186,7 @@ test('같은 원격 저장소는 주소 형태, 폴더, 브랜치, 워크트리,
   assert.deepEqual(reasons.map((one) => [one.project, one.reason]), [[null, 'not-allowed'], [null, 'not-allowed'], [null, 'unsupported'], [null, 'unsupported'], [null, 'unsupported']])
   assert.equal(classify(main, { accounts: config.accounts }).reason, 'no-key')
   assert.equal(normalizeRemote('https://github.com/a b/c'), null)
+  assert.equal(normalizeRemote('https://github.com/codinglarva/../other/repo.git'), null)
 })
 
 test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git을 읽지 못하면 원격 없는 프로젝트로 넘기지 않는다', async () => {
@@ -203,6 +217,9 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
     fs.symlinkSync(app, path.join(root, 'app-link'))
     assert.equal(found(path.join(root, 'app-link', 'src')).project, inited.project)
   }
+  // origin 없이 다른 원격만 있는 저장소는 로컬로 넘기지 않는다
+  git(repo(path.join(dev, 'upstream-only')), 'remote', 'add', 'upstream', 'https://git.company.example/team/app.git')
+  assert.deepEqual(found(path.join(dev, 'upstream-only')), { kind: 'skip', project: null, reason: 'unsupported' })
   // 개인 폴더 밖이면 보내지 않는다
   fs.mkdirSync(path.join(root, 'elsewhere'))
   assert.deepEqual(found(path.join(root, 'elsewhere')), { kind: 'skip', project: null, reason: 'outside' })
@@ -214,7 +231,10 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
   fs.mkdirSync(path.join(dev, 'dangling'))
   fs.writeFileSync(path.join(dev, 'dangling', '.git'), `gitdir: ${path.join(root, 'gone', '.git', 'worktrees', 'x')}\n`)
   fs.mkdirSync(path.join(dev, 'empty', '.git'), { recursive: true })
-  for (const name of ['broken', 'dangling', 'empty']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
+  // 설정 파일이 깨졌거나 다른 파일을 끌어오면 원격이 있는지 알 수 없다
+  fs.writeFileSync(path.join(repo(path.join(dev, 'garbled')), '.git', 'config'), 'not a config')
+  fs.appendFileSync(path.join(repo(path.join(dev, 'included')), '.git', 'config'), '[include]\n\tpath = ../other\n')
+  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
 })
 
 test('검수 역할은 review로 보내고, 같은 역할을 병렬로 부르면 따로 센다', async () => {

@@ -41,7 +41,7 @@ const SKIP_TEXT = {
   'no-cwd': '작업 폴더를 알 수 없음',
   'no-key': '프로젝트용 키가 없음. node hooks/install-codex.mjs 를 실행하세요',
   'git-error': 'Git 저장소 설정을 읽지 못함. 원격이 없는 프로젝트로 넘기지 않고 보내지 않습니다',
-  unsupported: 'origin이 GitHub나 GitLab 주소가 아님 (자체 구축 Git, SSH 별칭 호스트, 로컬 경로 등)',
+  unsupported: 'origin이 없고 다른 원격만 있거나, origin이 GitHub나 GitLab 주소가 아님 (자체 구축 Git, SSH 별칭 호스트, 로컬 경로 등)',
   'not-allowed': 'origin의 계정이나 그룹이 허용 목록(accounts)에 없음',
   outside: '원격 저장소가 없고 개인 작업 폴더(personal) 밖임',
 }
@@ -68,11 +68,11 @@ export async function diagnose({ home, codex, cwd, now = Date.now(), local = fal
 
   const config = read(path.join(home, 'config.json'))
   if (!config) add(false, `설정 파일 ${path.join(home, 'config.json')} 이 없거나 JSON이 아님. node hooks/install-codex.mjs 를 실행하세요`)
-  else if (typeof config.key !== 'string' || !config.key || typeof config.url !== 'string') add(false, '설정 파일에 수집 주소나 수집 키가 없음')
   else {
-    const count = (field) => (Array.isArray(config[field]) ? config[field].length : 0)
-    add(true, `설정 파일 (회사 폴더 ${count('company')}개, 계정 ${count('accounts')}개, 개인 폴더 ${count('personal')}개)`)
-    if (!local) add(...(await checkKey(config)))
+    const count = (field) => [config[field]].flat().filter((one) => typeof one === 'string' && one).length
+    const ready = typeof config.key === 'string' && config.key && typeof config.url === 'string'
+    add(!!ready, ready ? `설정 파일 (회사 폴더 ${count('company')}개, 계정 ${count('accounts')}개, 개인 폴더 ${count('personal')}개)` : '설정 파일에 수집 주소나 수집 키가 없음')
+    if (ready && !local) add(...(await checkKey(config)))
     const key = typeof config.projectKey === 'string' && config.projectKey
     add(!!key, key ? `프로젝트용 키 지문 ${fingerprint(key)} (기기마다 같아야 같은 저장소가 한 프로젝트로 보임)` : '프로젝트용 키가 없음. node hooks/install-codex.mjs 를 실행하세요')
     add(null, describe(cwd, config))
@@ -114,7 +114,16 @@ async function main() {
   const home = process.env.LARVA_HQ_HOME || path.join(os.homedir(), '.config', 'larva-hq')
   const codex = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
   const local = process.argv.includes('--local')
-  const out = await diagnose({ home, codex, cwd: process.cwd(), local })
+  // 링크로 들어온 폴더면 셸이 아는 경로(PWD)로 가려, 훅이 받는 경로와 같은 결과를 낸다
+  const same = (a, b) => {
+    try {
+      return fs.realpathSync(a) === fs.realpathSync(b)
+    } catch {
+      return false
+    }
+  }
+  const cwd = process.env.PWD && same(process.env.PWD, process.cwd()) ? process.env.PWD : process.cwd()
+  const out = await diagnose({ home, codex, cwd, local })
   for (const { ok, text } of out) console.log(`${ok === null ? '[참고]' : ok ? '[정상]' : '[문제]'} ${text}`)
   const bad = out.filter((one) => one.ok === false).length
   const ran = fs.existsSync(path.join(home, 'last.json'))
