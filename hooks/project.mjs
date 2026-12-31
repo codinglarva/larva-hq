@@ -123,7 +123,7 @@ function scan(text) {
     if (origin && key === 'url') {
       const value = out.origin === null ? PLAIN.exec(entry[2] ?? '') : null
       // 빈 주소는 앞에 적은 주소를 지우므로 어느 주소가 쓰이는지 알 수 없다
-      if (NOTHING.test(entry[2] ?? '') || (out.origin === null && !value)) return null
+      if (NOTHING.test((entry[2] ?? '').replace(/"/g, '')) || (out.origin === null && !value)) return null
       if (value) out.origin = (value[1] ?? value[2]).trim()
     }
     if (name === 'extensions' && key === 'worktreeconfig' && !OFF.includes((entry[2] ?? '').replace(/[#;].*$/, '').trim().toLowerCase())) out.perTree = true

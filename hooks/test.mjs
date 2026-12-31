@@ -314,13 +314,14 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
   add('continued', `[remote "origin"]\n\turl = https://github.com/me/app\\\n-secret\n`)
   add('escaped', `[remote "ori\\gin"]\n\turl = ${corp}\n[remote "origin"]\n\turl = https://github.com/me/app\n`)
   add('emptied', `[remote "origin"]\n\turl = https://github.com/me/app\n\turl =\n\turl = ${corp}\n`)
+  add('emptiedquoted', `[remote "origin"]\n\turl = https://github.com/me/app\n\turl = "" # c\n\turl = ${corp}\n`)
   fs.mkdirSync(path.join(repo(path.join(dev, 'oldstyle')), '.git', 'remotes'), { recursive: true })
   fs.writeFileSync(path.join(dev, 'oldstyle', '.git', 'remotes', 'origin'), `URL: ${corp}\n`)
   add('quoted', `[remote "origin"]\n\turl = "https://github.com/me/app"-secret\n`)
   add('rewritten', `[url "https://github.com/corp/"]\n\tinsteadOf = https://github.com/me/\n`)
   git(repo(path.join(dev, 'pertree')), 'config', 'extensions.worktreeConfig', 'true')
   add('pertree', `[remote "origin"]\n\turl = ${corp}\n`, 'config.worktree')
-  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'continued', 'escaped', 'emptied', 'oldstyle', 'quoted', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
+  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'continued', 'escaped', 'emptied', 'emptiedquoted', 'oldstyle', 'quoted', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
 })
 
 test('검수 역할은 review로 보내고, 같은 역할을 병렬로 부르면 따로 센다', async () => {
