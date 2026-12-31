@@ -198,6 +198,9 @@ test('같은 원격 저장소는 주소 형태, 폴더, 브랜치, 워크트리,
     return id(dir)
   })
   assert.deepEqual(written, [ids[0], ids[0]])
+  // 머리말과 같은 줄에 적은 주소도 읽고, 보내는 주소만 바꾸는 규칙은 상관하지 않는다
+  fs.appendFileSync(path.join(repo(path.join(root, 'joined')), '.git', 'config'), '[remote "origin"] url = https://github.com/codinglarva/my-harness\n[url "git@github.com:"]\n\tpushInsteadOf = https://github.com/\n')
+  assert.equal(id(path.join(root, 'joined')), ids[0])
   // 다른 파일을 끌어오는 설정은 적힌 origin이 있어도 믿지 않는다
   fs.appendFileSync(path.join(repo(path.join(root, 'included'), forms[0]), '.git', 'config'), '[include]\n\tpath = ../other\n')
   assert.equal(classify(path.join(root, 'included'), config).reason, 'git-error')
@@ -272,6 +275,9 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
   git(repo(path.join(dev, 'sparse')), 'config', 'extensions.worktreeConfig', 'true')
   fs.writeFileSync(path.join(dev, 'sparse', '.git', 'config.worktree'), '[core]\n\tsparseCheckout = true\n')
   assert.equal(found(path.join(dev, 'sparse')).kind, 'local')
+  // 개인 폴더가 저장소 안쪽에 하나 더 등록돼 있어도 저장소 하나는 프로젝트 하나다
+  fs.mkdirSync(path.join(app, 'packages', 'a'), { recursive: true })
+  assert.equal(classify(path.join(app, 'packages', 'a'), { ...config, personal: [dev, path.join(app, 'packages')] }).project, inited.project)
   // 개인 폴더가 겹쳐 있으면 적은 순서와 상관없이 가장 깊은 폴더 아래에서 프로젝트를 나눈다
   const inner = path.join(dev, 'hackathon')
   for (const name of ['a', 'b']) fs.mkdirSync(path.join(inner, name), { recursive: true })
@@ -302,11 +308,12 @@ test('원격이 없는 개인 폴더는 프로젝트 루트로 구분하고, Git
   const corp = 'https://github.com/corp/secret.git'
   add('unclosed', `[remote "origin"\n\turl = ${corp}\n`)
   add('stray', 'stray words\n')
-  add('joined', `[remote "origin"] url = ${corp}\n`)
+  add('continued', `[remote "origin"]\n\turl = https://github.com/me/app\\\n-secret\n`)
+  add('quoted', `[remote "origin"]\n\turl = "https://github.com/me/app"-secret\n`)
   add('rewritten', `[url "https://github.com/corp/"]\n\tinsteadOf = https://github.com/me/\n`)
   git(repo(path.join(dev, 'pertree')), 'config', 'extensions.worktreeConfig', 'true')
   add('pertree', `[remote "origin"]\n\turl = ${corp}\n`, 'config.worktree')
-  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'joined', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
+  for (const name of ['broken', 'dangling', 'empty', 'garbled', 'included', 'unclosed', 'stray', 'continued', 'quoted', 'rewritten', 'pertree']) assert.deepEqual(found(path.join(dev, name)), { kind: 'skip', project: null, reason: 'git-error' })
 })
 
 test('검수 역할은 review로 보내고, 같은 역할을 병렬로 부르면 따로 센다', async () => {

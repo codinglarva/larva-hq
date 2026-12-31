@@ -76,7 +76,10 @@ export function accountParts(line) {
   return [MAIN_HOST[HOSTS[parts[0]]], ...parts.slice(1)]
 }
 
-const HEAD = /^\s*\[\s*([a-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*(?:[#;].*)?$/i
+const HEAD = /^\s*\[\s*([a-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/i
+const NOTHING = /^\s*(?:[#;].*)?$/
+// 주소는 통째로 따옴표에 넣었거나 따옴표와 역슬래시가 없는 것만 받는다
+const PLAIN = /^(?:"([^"\\]*)"|([^#;"\\]*))\s*(?:[#;].*)?$/
 const ENTRY = /^\s*([a-z][a-z0-9-]*)\s*(?:=\s*(.*))?$/i
 const OFF = ['false', 'no', 'off', '0']
 
@@ -84,7 +87,7 @@ const OFF = ['false', 'no', 'off', '0']
  * .git 설정을 한 줄씩 읽는다. Git이 받지 않을 줄이 하나라도 있으면 null.
  * - origin: origin의 주소. 없으면 null
  * - remotes: 원격 구역의 수
- * - unsure: 다른 파일을 끌어오거나(include) 주소를 바꿔 쓰는(url.*.insteadOf) 구역이 있어 실제 원격을 알 수 없음
+ * - unsure: 다른 파일을 끌어오거나(include) 가져오는 주소를 바꿔 써서(url.*.insteadOf) 실제 원격을 알 수 없음
  * - perTree: 워크트리마다 따로 두는 설정(config.worktree)을 쓰는 저장소
  */
 function scan(text) {
@@ -92,25 +95,33 @@ function scan(text) {
   let name = null
   let sub
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    if (/^\s*(?:[#;].*)?$/.test(line)) continue
+    if (NOTHING.test(line)) continue
+    // 다음 줄로 이어지는 줄은 읽지 못한 것으로 친다
+    if (/\\\s*$/.test(line)) return null
+    let rest = line
     const head = HEAD.exec(line)
     if (head) {
       // 옛 표기 [remote.origin]도 받는다
       ;[name, sub] = [head[1].toLowerCase(), head[2]]
       if (name === 'remote' || name.startsWith('remote.')) out.remotes += 1
-      if (name === 'include' || name === 'includeif' || name === 'url' || name.startsWith('url.')) out.unsure = true
-      continue
+      if (name === 'include' || name === 'includeif') out.unsure = true
+      // 머리말과 같은 줄에 값을 적을 수도 있다
+      rest = line.slice(head[0].length)
+      if (NOTHING.test(rest)) continue
     }
-    const entry = ENTRY.exec(line)
-    // 구역 밖의 값, 알 수 없는 줄, 다음 줄로 이어지는 값은 읽지 못한 것으로 친다
-    if (!entry || name === null || /\\\s*$/.test(line)) return null
+    const entry = ENTRY.exec(rest)
+    // 구역 밖의 값과 알 수 없는 줄도 읽지 못한 것으로 친다
+    if (!entry || name === null) return null
     const key = entry[1].toLowerCase()
-    // 따옴표 밖의 #과 ; 뒤는 주석이다
-    const value = /^(?:"([^"]*)"|([^#;]*))/.exec(entry[2] ?? '')
-    const said = (value[1] ?? value[2]).trim()
-    if (name === 'extensions' && key === 'worktreeconfig' && !OFF.includes(said.toLowerCase())) out.perTree = true
+    // 보내는 주소만 바꾸는 pushInsteadOf는 가져오는 원격을 바꾸지 않는다
+    if ((name === 'url' || name.startsWith('url.')) && key === 'insteadof') out.unsure = true
     const origin = (name === 'remote' && sub === 'origin') || (name === 'remote.origin' && sub === undefined)
-    if (origin && key === 'url' && out.origin === null) out.origin = said
+    if (origin && key === 'url') {
+      const value = PLAIN.exec(entry[2] ?? '')
+      if (!value) return null
+      if (out.origin === null) out.origin = (value[1] ?? value[2]).trim()
+    }
+    if (name === 'extensions' && key === 'worktreeconfig' && !OFF.includes((entry[2] ?? '').replace(/[#;].*$/, '').trim().toLowerCase())) out.perTree = true
   }
   return out
 }
@@ -215,14 +226,15 @@ export function classify(cwd, config) {
   }
 
   // 개인 폴더가 겹쳐 있으면 가장 깊은 것을 기준으로 삼는다
-  const home = list(config?.personal)
+  const homes = list(config?.personal)
     .map((folder) => real(expand(folder)))
     .filter((root) => inside(split(here), split(root)))
-    .sort((a, b) => split(b).length - split(a).length)[0]
+    .sort((a, b) => split(b).length - split(a).length)
+  const home = homes[0]
   if (!home) return skip('outside')
   if (!key) return skip('no-key')
   // 저장소 폴더가 있으면 그곳을, 없으면 개인 작업 폴더 바로 아래 폴더를 프로젝트 루트로 본다
   const child = path.join(fold(home), path.relative(fold(home), fold(here)).split(path.sep)[0] ?? '')
-  const root = repo && inside(split(repo.root), split(home)) ? repo.root : child
+  const root = repo && homes.some((one) => inside(split(repo.root), split(one))) ? repo.root : child
   return { kind: 'local', project: idOf('lo', key, `local:${fold(root)}`) }
 }
