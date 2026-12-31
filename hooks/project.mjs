@@ -116,10 +116,11 @@ function scan(text) {
     // 보내는 주소만 바꾸는 pushInsteadOf는 가져오는 원격을 바꾸지 않는다
     if ((name === 'url' || name.startsWith('url.')) && key === 'insteadof') out.unsure = true
     const origin = (name === 'remote' && sub === 'origin') || (name === 'remote.origin' && sub === undefined)
-    if (origin && key === 'url') {
+    // 가져올 때는 첫 주소를 쓴다. 뒤에 더 적은 주소는 보내는 곳일 뿐이다
+    if (origin && key === 'url' && out.origin === null) {
       const value = PLAIN.exec(entry[2] ?? '')
       if (!value) return null
-      if (out.origin === null) out.origin = (value[1] ?? value[2]).trim()
+      out.origin = (value[1] ?? value[2]).trim()
     }
     if (name === 'extensions' && key === 'worktreeconfig' && !OFF.includes((entry[2] ?? '').replace(/[#;].*$/, '').trim().toLowerCase())) out.perTree = true
   }

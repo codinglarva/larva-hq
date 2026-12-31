@@ -199,7 +199,7 @@ test('같은 원격 저장소는 주소 형태, 폴더, 브랜치, 워크트리,
   })
   assert.deepEqual(written, [ids[0], ids[0]])
   // 머리말과 같은 줄에 적은 주소도 읽고, 보내는 주소만 바꾸는 규칙은 상관하지 않는다
-  fs.appendFileSync(path.join(repo(path.join(root, 'joined')), '.git', 'config'), '[remote "origin"] url = https://github.com/codinglarva/my-harness\n[url "git@github.com:"]\n\tpushInsteadOf = https://github.com/\n')
+  fs.appendFileSync(path.join(repo(path.join(root, 'joined')), '.git', 'config'), '[remote "origin"] url = https://github.com/codinglarva/my-harness\n\turl = "D:\\\\mirror\\\\my-harness.git"\n[url "git@github.com:"]\n\tpushInsteadOf = https://github.com/\n')
   assert.equal(id(path.join(root, 'joined')), ids[0])
   // 다른 파일을 끌어오는 설정은 적힌 origin이 있어도 믿지 않는다
   fs.appendFileSync(path.join(repo(path.join(root, 'included'), forms[0]), '.git', 'config'), '[include]\n\tpath = ../other\n')
