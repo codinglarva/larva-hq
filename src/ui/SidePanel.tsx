@@ -1,162 +1,123 @@
 import { useMemo } from 'react'
+import { STATUS_META } from '../assets/palette'
 import { STAFF, type RoleId } from '../assets/staff'
-import { formatClock, formatDuration, placeOf, workSummary } from '../domain/derive'
-import type { Place, Project, Snapshot } from '../domain/types'
+import { journalRows, ownerLog } from '../data/ownerLog'
+import type { Link, WireEvent } from '../data/source'
+import { NO_FILTER, formatClock, headerStats } from '../domain/derive'
+import type { Snapshot, Status } from '../domain/types'
+import { Icon } from './Icon'
 import { Sprite } from './Sprite'
-import { StageSteps } from './StageSteps'
-import { StatusLabel } from './StatusLabel'
 
-const PLACE_LABEL: Record<Place, string> = { desk: '개인 책상', lounge: '휴게 공간', meeting: '회의 공간', review: '검수 공간' }
-const SECTION = 'border-b border-line px-4 py-3.5'
-const HEADING = 'mb-2 text-xs font-semibold text-dim'
-const ROW = 'flex w-full items-center gap-2.5 rounded px-2 py-2 text-left'
+const ACTIONS: Record<Status, string> = {
+  working: '작업 시작', review: '검토 시작', idle: '세션 종료', done: '작업 완료',
+  waiting: '입력 대기', error: '오류 발생', unknown: '상태 미확인',
+}
 
-function Timeline({ items }: { items: { key: string; time: number; status: Snapshot['main']['status']; project: string | null; task: string }[] }) {
-  return (
-    <ul>
-      {items.map((x) => (
-        <li key={x.key} className="flex gap-3 border-t border-line py-2 first:border-t-0 first:pt-0">
-          <time className="flex-none font-mono text-xs leading-5 text-sub tabular-nums">{formatClock(x.time)}</time>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <StatusLabel status={x.status} />
-              {x.project && <span className="truncate text-xs text-sub">{x.project}</span>}
-            </div>
-            <div className="break-words">{x.task}</div>
-          </div>
-        </li>
-      ))}
-    </ul>
-  )
+const EMPTY = {
+  connecting: '오늘 기록을 불러오는 중입니다.',
+  lost: '연결이 끊겨 기록을 받을 수 없습니다.',
+  open: '아직 오늘 기록이 없습니다.',
 }
 
 interface Props {
   snap: Snapshot
-  now: number
-  projects: Project[]
-  /** 실시간 화면은 메인 세션을 보여주지 않는다 */
-  showMain: boolean
-  selected: RoleId | null
-  onSelect: (id: RoleId | null) => void
+  link?: Link
+  ownerSignals?: WireEvent[]
+  highlight: RoleId | null
+  onHighlight: (id: RoleId | null) => void
+  onSelect: (id: RoleId) => void
+  onHistory: () => void
 }
 
-function StaffList({ snap, showMain, onSelect }: Pick<Props, 'snap' | 'showMain' | 'onSelect'>) {
+/** 근무일지와 같은 순서로 표시하되, 사옥에는 프로젝트와 상세 작업을 노출하지 않는다. */
+function RecentActivity({ snap, ownerSignals, link, onHistory }: Pick<Props, 'snap' | 'ownerSignals' | 'link' | 'onHistory'>) {
+  const owner = useMemo(() => ownerLog(ownerSignals ?? []), [ownerSignals])
+  const rows = useMemo(() => {
+    const journal = journalRows(snap.past, owner, NO_FILTER)
+    return journal.slice(0, 6).map((row, i) => {
+      if (row.role === 'owner') return { ...row, action: row.task }
+      let action = ACTIONS[row.status]
+      if (row.status === 'working' || row.status === 'review') {
+        // 권한 대기가 끝나면 같은 세션의 작업 신호가 다시 온다.
+        const previous = journal.find((e, j) => j > i && e.role === row.role && e.session === row.session)
+        if (previous?.status === 'waiting') action = row.status === 'working' ? '작업 재개' : '검토 재개'
+      }
+      return { ...row, action }
+    })
+  }, [snap.past, owner])
   return (
-    <div className={SECTION}>
-      {showMain && <div className={`${ROW} mb-2 rounded-none border-b border-line pb-3`}>
-        <span className="flex h-[26px] w-12 flex-none items-center justify-center">
-          <span className="block h-5 w-9 border-2 border-[#6e4b2e] bg-cream" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold">메인 세션</span>
-          <span className="block truncate text-xs text-sub">{snap.main.task ?? '맡은 작업 없음'}</span>
-        </span>
-        <StatusLabel status={snap.main.status} />
-      </div>}
-      <h2 className={HEADING}>직원 {STAFF.length}명</h2>
-      <ul>
-        {STAFF.map((s) => {
-          const st = snap.staff[s.id]
-          return (
-            <li key={s.id}>
-              <button type="button" className={`${ROW} hover:bg-panel2`} onClick={() => onSelect(s.id)} data-staff={s.id}>
-                <Sprite id={s.id} scale={1} />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">
-                    {s.title}
-                    {st.sessions.length > 1 && <span className="ml-1.5 font-mono text-xs text-sub">×{st.sessions.length}</span>}
-                  </span>
-                  <span className="block truncate text-xs text-sub">{st.task ?? (st.status === 'idle' ? '휴게 공간에서 대기 중' : '작업 내용 없음')}</span>
-                </span>
-                <StatusLabel status={st.status} />
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-    </div>
-  )
-}
-
-function StaffDetail({ snap, now, projects, id, onSelect }: Omit<Props, 'selected' | 'showMain'> & { id: RoleId }) {
-  const s = STAFF.find((x) => x.id === id)!
-  const st = snap.staff[id]
-  const summary = useMemo(() => workSummary(snap.past, now)[id], [snap.past, now, id])
-  const history = useMemo(() => snap.past.filter((e) => e.role === id).slice(-6).reverse(), [snap.past, id])
-  const projectName = (pid: string | null) => (pid ? (projects.find((p) => p.id === pid)?.name ?? pid) : null)
-  const stage = st.project ? snap.projects[st.project]?.stage : null
-
-  return (
-    <>
-      <div className={SECTION}>
-        <button type="button" className="mb-3 text-xs text-sub hover:text-text" onClick={() => onSelect(null)}>
-          ← 직원 목록
+    <section aria-label="최근 활동">
+      <div className="panel-heading">
+        <h2><Icon name="activity" />최근 활동</h2>
+        <button type="button" className="flex h-8 items-center gap-1 text-[13px] text-sub hover:text-leaf" onClick={onHistory}>
+          전체 보기 <Icon name="arrow" size={14} />
         </button>
-        <div className="relative flex h-28 items-center justify-center rounded bg-panel2">
-          <span className="absolute left-3 top-2 font-mono text-xs font-semibold" style={{ color: s.accent }}>
-            {s.no}
-          </span>
-          <Sprite id={id} scale={3} />
-        </div>
-        <h2 className="mt-3 text-base font-bold">{s.title}</h2>
-        <div className="mt-1 flex items-center gap-2.5">
-          <span className="font-mono text-xs text-sub">{s.id}</span>
-          <StatusLabel status={st.status} />
-        </div>
       </div>
-      <div className={SECTION}>
-        <h3 className={HEADING}>현재 상태</h3>
-        <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-2.5">
-          <dt className="text-sub">현재 작업</dt>
-          <dd className="min-w-0 break-words">{st.task ?? '배정된 작업 없음'}</dd>
-          <dt className="text-sub">담당 프로젝트</dt>
-          <dd className="min-w-0">
-            {projectName(st.project) ?? '없음'}
-            {stage && (
-              <div className="mt-1.5">
-                <StageSteps stage={stage} />
-              </div>
-            )}
-          </dd>
-          <dt className="text-sub">{st.status === 'idle' ? '대기 시간' : '실행 시간'}</dt>
-          <dd className="tabular-nums">
-            {formatDuration(now - st.since)} <span className="text-dim">· {formatClock(st.since)}부터</span>
-          </dd>
-          <dt className="text-sub">위치</dt>
-          <dd>{PLACE_LABEL[placeOf(st)]}</dd>
-          <dt className="text-sub">오늘 누적</dt>
-          <dd className="tabular-nums">{summary.count ? `세션 ${summary.count}개 · ${formatDuration(summary.minutes)}` : '없음'}</dd>
-        </dl>
-      </div>
-      {st.sessions.length > 1 && (
-        <div className={SECTION}>
-          <h3 className={HEADING}>진행 중인 세션 {st.sessions.length}개</h3>
-          <Timeline
-            items={st.sessions.map((x) => ({ key: x.session, time: x.since, status: x.status, project: projectName(x.project), task: x.task ?? '작업 내용 없음' }))}
-          />
-        </div>
+      {rows.length === 0 ? (
+        <p className="my-auto py-5 text-center text-sm text-sub">{EMPTY[link ?? 'open']}</p>
+      ) : (
+        <ol className="activity-list">
+          {rows.map((row, i) => {
+            const name = row.role === 'owner' ? '사장님' : STAFF.find((s) => s.id === row.role)?.title ?? '메인 세션'
+            const color = row.role === 'owner' ? '#ffce7f' : row.status === 'done' ? '#a5b9b0' : STATUS_META[row.status].color
+            return (
+              <li key={i} style={{ color }}>
+                <i aria-hidden="true" />
+                <time>{formatClock(row.t)}</time>
+                <span>{name}</span>
+                {row.action}
+              </li>
+            )
+          })}
+        </ol>
       )}
-      <div className={SECTION}>
-        <h3 className={HEADING}>최근 근무 기록</h3>
-        {history.length ? (
-          <Timeline
-            items={history.map((e) => ({
-              key: `${e.t}-${e.session}`,
-              time: e.t,
-              status: e.status,
-              project: projectName(e.project ?? null),
-              task: e.task ?? (e.status === 'idle' ? '세션 종료' : '작업 내용 없음'),
-            }))}
-          />
-        ) : (
-          <p className="text-sub">아직 기록이 없습니다.</p>
-        )}
-      </div>
-    </>
+    </section>
   )
 }
 
-/** 직원 목록과, 직원을 고르면 그 직원의 상세 정보 */
 export function SidePanel(props: Props) {
-  return props.selected ? <StaffDetail {...props} id={props.selected} /> : <StaffList snap={props.snap} showMain={props.showMain} onSelect={props.onSelect} />
+  const { snap, onSelect, highlight, onHighlight } = props
+  const { working } = headerStats(snap)
+  return (
+    <aside className="hq-panel" aria-label="직원 현황과 최근 활동">
+      <section aria-label="직원 현황">
+        <div className="panel-heading">
+          <h2><Icon name="staff" />직원 현황</h2>
+          <span className="staff-count">
+            <span aria-hidden="true">{STAFF.map((s, i) => <i key={s.id} className={i < working ? 'bg-leaf' : 'bg-line2'} />)}</span>
+            근무 중 <strong>{working}</strong> / {STAFF.length}
+          </span>
+        </div>
+        <ul className="staff-list">
+          {STAFF.map((s) => {
+            const { status, sessions } = snap.staff[s.id]
+            const meta = STATUS_META[status]
+            const label = ['working', 'review', 'idle'].includes(status) ? meta.label + ' 중' : meta.label
+            return (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  data-staff={s.id}
+                  data-highlight={highlight === s.id}
+                  onMouseEnter={() => onHighlight(s.id)}
+                  onMouseLeave={() => onHighlight(null)}
+                  onFocus={() => onHighlight(s.id)}
+                  onBlur={() => onHighlight(null)}
+                  onClick={() => onSelect(s.id)}
+                  aria-haspopup="dialog"
+                >
+                  <Sprite id={s.id} scale={1} />
+                  <span className="min-w-0">{s.title}{sessions.length > 1 && <small className="ml-1 text-sub">×{sessions.length}</small>}</span>
+                  <span className="staff-status" data-status={status} style={{ color: meta.color }}>
+                    <i aria-hidden="true" />{label}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      <RecentActivity {...props} />
+    </aside>
+  )
 }

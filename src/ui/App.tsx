@@ -5,12 +5,15 @@ import { DONE_LINGER } from '../data/live'
 import { mockFeed } from '../data/mockFeed'
 import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
 import { supabaseFeed } from '../data/supabaseFeed'
-import { formatClock, headerStats, snapshot } from '../domain/derive'
-import { HeaderStats } from './HeaderStats'
+import { formatClock, snapshot } from '../domain/derive'
+import type { OwnerAction } from '../office/paintOwner'
+import { Icon, SkyIcon } from './Icon'
+import { OwnerPreview } from './OwnerPreview'
 import { LogView } from './LogView'
 import { OfficeView } from './OfficeView'
 import { ProjectsView } from './ProjectsView'
 import { SidePanel } from './SidePanel'
+import { StaffDetail } from './StaffDetail'
 import { useLive, type Live } from './useLive'
 import { DailyStats } from './DailyStats'
 import { usePlayback, type Playback } from './usePlayback'
@@ -24,7 +27,6 @@ function readQuery(end: number) {
   return { start: Number.isFinite(t) ? Math.min(Math.max(t, 0), end) : 0, paused: q.has('pause') }
 }
 
-/* 옆 패널은 1320px부터 사옥과 나란히 놓인다. */
 type View = 'office' | 'projects' | 'log'
 const VIEWS: { id: View; label: string }[] = [
   { id: 'office', label: '사옥' },
@@ -36,7 +38,7 @@ const BUTTON = 'h-8 whitespace-nowrap rounded border border-line2 bg-panel2 px-3
 
 const LINK_META: Record<Link, { label: string; color: string }> = {
   connecting: { label: '연결 중', color: '#e0b34a' },
-  open: { label: '실시간', color: '#aded84' },
+  open: { label: 'LIVE', color: '#aded84' },
   lost: { label: '연결 끊김', color: '#e5645f' },
 }
 
@@ -69,125 +71,125 @@ function LiveApp({ feed }: { feed: LiveFeed }) {
 /** link가 있으면 실시간 화면이다 */
 function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play: Playback; live?: Live; loadHistory?: LiveFeed['loadHistory'] }) {
   const link = live?.link
-  const owner = live?.owner
   const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
-  const stats = useMemo(() => headerStats(snap), [snap])
   const [view, setView] = useState<View>('office')
   const [selected, setSelected] = useState<RoleId | null>(null)
-  // 좁은 화면에서는 옆 패널이 사옥 위에 겹쳐 열린다
-  const [drawer, setDrawer] = useState(false)
-  const panelOpen = view === 'office' && (drawer || selected !== null)
-  // 직원을 고르면 패널도 열어 둔다. 그래야 "직원 목록"으로 돌아갔을 때 목록이 남는다.
-  const select = (id: RoleId | null) => {
-    setSelected(id)
-    if (id) {
-      setDrawer(true)
-      setView('office')
-    }
-  }
-  const closePanel = () => {
+  const [highlight, setHighlight] = useState<RoleId | null>(null)
+  const [logRole, setLogRole] = useState<RoleId | 'all'>('all')
+  const [expanded, setExpanded] = useState(false)
+  // 같은 동작을 다시 눌러도 데모 애니메이션은 처음부터 재생한다.
+  const [preview, setPreview] = useState<{ action: OwnerAction }>({ action: 'work' })
+  const night = play.now < -180 || play.now >= 570
+  const navigate = (next: View, role: RoleId | 'all' = 'all') => {
     setSelected(null)
-    setDrawer(false)
+    setHighlight(null)
+    setExpanded(false)
+    setLogRole(role)
+    setView(next)
   }
 
   useEffect(() => {
-    if (!panelOpen) return
+    if (!expanded) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (selected) setSelected(null)
-      else setDrawer(false)
+      if (e.key === 'Escape' && !selected) setExpanded(false)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [panelOpen, selected])
+  }, [expanded, selected])
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-2">
-        <h1 className="flex items-center gap-2 whitespace-nowrap text-lg font-bold">
-          <img src={logo} alt="" className="h-6 w-9 [image-rendering:pixelated]" />
-          Larva HQ
+      <header className="hq-header" hidden={expanded} data-office={view === 'office'}>
+        <h1 className="hq-brand">
+          <img src={logo} alt="" className="pixel" />
+          <span>Larva <b>HQ</b></span>
         </h1>
-        <span className="hidden whitespace-nowrap text-xs text-sub xl:inline">CodingLarva Studio 관제실</span>
-        {/* 좁은 화면에서는 화면 전환이 맨 아래 줄로 내려간다 */}
-        <nav aria-label="화면" className="order-last flex w-full gap-1 sm:order-none sm:w-auto">
+        <nav aria-label="화면">
           {VIEWS.map((v) => (
             <button
               key={v.id}
               type="button"
               aria-current={view === v.id ? 'page' : undefined}
-              className={`h-8 flex-1 whitespace-nowrap rounded px-3 text-sm sm:flex-none ${
-                view === v.id ? 'bg-panel2 font-semibold text-leaf' : 'text-sub hover:text-text'
-              }`}
-              onClick={() => setView(v.id)}
+              onClick={() => navigate(v.id)}
             >
-              {v.label}
+              <Icon name={v.id} size={19} />{v.label}
             </button>
           ))}
         </nav>
-        {/* 좁은 화면에서는 통계가 둘째 줄로 내려간다 */}
-        <div className="w-full max-sm:order-3 sm:ml-auto sm:w-auto">
-          <HeaderStats stats={stats} />
+        <div className="hq-meta">
+          {link ? (
+            <span role="status" className="hq-link" style={{ color: LINK_META[link].color }}>
+              <i aria-hidden="true" />{LINK_META[link].label}
+            </span>
+          ) : <span className="hq-link text-wood">데모</span>}
+          <time title="한국 시각"><SkyIcon night={night} />{formatClock(play.now)}</time>
         </div>
-        <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums sm:ml-0">{formatClock(play.now)}</span>
-        {source.demo && (
-          <span className="whitespace-nowrap text-xs text-sub">
-            데모<span className="hidden sm:inline"> 데이터</span>
-          </span>
-        )}
-        {link && (
-          <span role="status" className="flex items-center gap-1.5 whitespace-nowrap text-xs" style={{ color: LINK_META[link].color }}>
-            <i className="size-2 rounded-full" style={{ background: LINK_META[link].color }} aria-hidden="true" />
-            {LINK_META[link].label}
-          </span>
-        )}
-        <button type="button" className={`${BUTTON} min-[1320px]:hidden ${view === 'office' ? '' : 'invisible'}`} aria-expanded={panelOpen} aria-controls="side-panel" onClick={() => (panelOpen ? closePanel() : setDrawer(true))}>
-          직원
-        </button>
       </header>
-      {view === 'projects' && <ProjectsView snap={snap} projects={projects} onSelect={select} />}
+      <button
+        className="hq-zoom"
+        hidden={view !== 'office'}
+        type="button"
+        onClick={() => {
+          setHighlight(null)
+          setExpanded(!expanded)
+        }}
+        aria-label={expanded ? '사옥 축소' : '사옥 확대'}
+        aria-pressed={expanded}
+      >
+        <Icon name={expanded ? 'reduce' : 'expand'} size={21} />
+      </button>
+      {view === 'projects' && <ProjectsView snap={snap} projects={projects} onSelect={setSelected} />}
       {view === 'log' && (
         <LogView
           snap={snap}
           now={play.now}
           projects={projects}
           showMain={source.demo}
+          initialWho={logRole}
           ownerSignals={live?.ownerSignals}
           statistics={live && <DailyStats live={live} past={snap.past} loadHistory={loadHistory} />}
         />
       )}
-      {/* 사옥은 다른 화면을 볼 때도 살려 둔다. 돌아왔을 때 직원이 걷던 자리에서 이어진다. */}
-      <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
+      {/* 페이지를 전환해도 사옥의 애니메이션은 이어진다. */}
+      <main className="hq-office" hidden={view !== 'office'} data-expanded={expanded}>
         <OfficeView
           snap={snap}
-          demo={source.demo}
-          owner={owner}
+          owner={live?.owner}
+          preview={source.demo ? preview : undefined}
           now={play.now}
           jump={play.jump}
           speed={play.speed}
           playing={play.playing}
           reducedMotion={reducedMotion}
-          selected={selected}
-          onSelect={select}
+          highlight={selected ?? highlight}
+          onHighlight={setHighlight}
+          onSelect={setSelected}
         />
-        {link && source.events.length === 0 && (!live?.ownerSignals.length || link !== 'open') && (
-          <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line2 bg-bg px-3 py-1.5 text-[13px] text-sub">
-            {link === 'open' ? '오늘 기록이 아직 없습니다' : link === 'lost' ? '연결이 끊겨 기록을 받지 못하고 있습니다' : '기록을 불러오는 중입니다'}
-          </p>
+        {!expanded && (
+          <SidePanel
+            snap={snap}
+            link={link}
+            ownerSignals={live?.ownerSignals}
+            highlight={highlight}
+            onHighlight={setHighlight}
+            onSelect={setSelected}
+            onHistory={() => navigate('log')}
+          />
         )}
-        <aside
-          id="side-panel"
-          aria-label="직원 목록과 상세"
-          className={`z-20 w-80 flex-none overflow-y-auto border-l border-line bg-panel max-[1320px]:absolute max-[1320px]:inset-y-0 max-[1320px]:right-0 max-[1320px]:max-w-full ${
-            panelOpen ? '' : 'max-[1320px]:hidden'
-          }`}
-        >
-          <SidePanel snap={snap} now={play.now} projects={projects} showMain={source.demo} selected={selected} onSelect={select} />
-        </aside>
-      </div>
-      {source.demo && (
-        <footer className="flex h-12 flex-none items-center gap-2 border-t border-line bg-panel px-4">
+      </main>
+      {selected && (
+        <StaffDetail
+          id={selected}
+          snap={snap}
+          now={play.now}
+          projects={projects}
+          onClose={() => setSelected(null)}
+          onHistory={() => navigate('log', selected)}
+        />
+      )}
+      {source.demo && !expanded && (
+        <footer className="flex flex-none flex-wrap items-center gap-2 border-t border-line bg-panel px-3 py-2">
           <button type="button" className={`${BUTTON} w-20`} onClick={play.toggle}>
             {play.playing ? '일시정지' : '재생'}
           </button>
@@ -197,9 +199,10 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
           <button type="button" className={BUTTON} onClick={() => play.seek(0)}>
             처음으로
           </button>
+          <OwnerPreview current={preview.action} onPlay={(action) => setPreview({ action })} />
           <input
             type="range"
-            className="ml-2 min-w-0 flex-1 accent-leaf"
+            className="min-w-0 basis-full accent-leaf sm:ml-2 sm:flex-1"
             min={0}
             max={source.end}
             step={1}

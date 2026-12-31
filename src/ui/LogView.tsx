@@ -40,6 +40,7 @@ interface Props {
   projects: Project[]
   ownerSignals?: WireEvent[]
   statistics?: ReactNode
+  initialWho?: JournalFilter['who']
 }
 
 export function LogView({ statistics, ...today }: Props) {
@@ -70,8 +71,8 @@ export function LogView({ statistics, ...today }: Props) {
 }
 
 /** 오늘 기록은 사장님까지, 작업 시간은 직원만 집계한다. */
-function TodayLog({ snap, now, projects, showMain, ownerSignals }: Props) {
-  const [chosen, setFilter] = useState<JournalFilter>(NO_FILTER)
+function TodayLog({ snap, now, projects, showMain, ownerSignals, initialWho = 'all' }: Props) {
+  const [chosen, setFilter] = useState<JournalFilter>({ ...NO_FILTER, who: initialWho })
   // 고른 프로젝트가 목록에 없으면 그 필터는 쉬게 둔다
   const filter = useMemo(
     () => (chosen.project === 'all' || projects.some((p) => p.id === chosen.project) ? chosen : { ...chosen, project: 'all' }),

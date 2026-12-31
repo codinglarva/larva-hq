@@ -13,16 +13,18 @@ async function renderOffice(search: string) {
   return renderToStaticMarkup(createElement(App))
 }
 
-it.each(['', '?live=mock', '?live=manual', '?live=manual&demo'])('실시간 사옥은 읽기 전용 이름표만 표시한다 (%s)', async (query) => {
+it.each(['', '?live=mock', '?live=manual', '?live=manual&demo'])('실시간 사옥은 사장님 이름표와 동작 메뉴를 표시하지 않는다 (%s)', async (query) => {
   const html = await renderOffice(query)
-  expect(html).toContain('data-owner="away"')
-  expect(html).toContain('사장님')
+  expect(html).not.toContain('data-owner=')
+  expect(html).toContain('사장님 · 부재') // 스크린 리더용 상태는 보존한다.
   expect(html).not.toContain('사장님 동작 미리보기')
-  expect(html).not.toMatch(/<button[^>]*data-owner=/)
+  expect(html.match(/data-staff=/g)).toHaveLength(6)
+  expect(html.match(/data-tag=/g)).toHaveLength(6)
 })
 
 it.each(['?demo', '?t=45', '?pause=1'])('데모에서 사장님 동작을 고를 수 있다 (%s)', async (query) => {
   const html = await renderOffice(query)
   expect(html).toContain('aria-label="사장님 동작 미리보기"')
-  expect(html).toMatch(/<button[^>]*data-owner="work"/)
+  expect(html).toMatch(/<footer[^>]*>.*<button[^>]*data-owner="work"/)
+  expect(html.split('<footer')[0]).not.toContain('data-owner=')
 })

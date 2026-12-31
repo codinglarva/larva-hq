@@ -1,7 +1,11 @@
 import { STAFF, SPRITE_H, SPRITE_W, type RoleId } from '../assets/staff'
 
-/** 직원 스프라이트. 정수 배율로만 키운다. */
+/** 사옥에서 쓰는 48px 캔버스의 오른쪽 투명 여백을 목록과 사원증에서는 잘라 낸다. */
 export function Sprite({ id, scale }: { id: RoleId; scale: number }) {
   const s = STAFF.find((x) => x.id === id)!
-  return <img src={s.sprite} alt="" className="pixel flex-none" width={SPRITE_W * scale} height={SPRITE_H * scale} />
+  return (
+    <span className="staff-sprite" style={{ width: 34 * scale }}>
+      <img src={s.sprite} alt="" className="pixel max-w-none" width={SPRITE_W * scale} height={SPRITE_H * scale} />
+    </span>
+  )
 }

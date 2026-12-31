@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BOARD_RECT, OFFICE_H, OFFICE_W, ZONES } from '../assets/layout'
+import { BOARD_RECT, OFFICE_H, OFFICE_W } from '../assets/layout'
 import { STATUS_META } from '../assets/palette'
 import { STAFF, type RoleId } from '../assets/staff'
 import type { OwnerState } from '../data/owner'
 import { attentionRoles } from '../domain/derive'
 import type { Snapshot } from '../domain/types'
 import { OfficeScene } from '../office/OfficeScene'
-import { OwnerLabel, OwnerPreview } from './OwnerPreview'
+import { deskPropBounds } from '../office/deskProps'
+import { OWNER_ACTIONS, type OwnerAction } from '../office/paintOwner'
 
 type Phase = 'loading' | 'ready' | 'error'
 
-/** 2배 이상은 정수 배율을 유지하고, 좁은 화면에서는 사장실까지 보이도록 축소한다. */
+/** 사장실까지 포함한 장면을 같은 비율로 맞추고 이름표와 포인터에도 같은 배율을 쓴다. */
 function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
   const [scale, setScale] = useState(1)
   useLayoutEffect(() => {
@@ -18,8 +19,7 @@ function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
     if (!el) return
     const measure = () => {
       if (!el.clientWidth || !el.clientHeight) return
-      const fit = Math.min((el.clientWidth - 24) / OFFICE_W, (el.clientHeight - 24) / OFFICE_H)
-      setScale(fit >= 2 ? Math.floor(fit) : fit >= 1 ? Math.floor(fit * 4) / 4 : Math.max(1 / 40, Math.floor(fit * 40) / 40))
+      setScale(Math.min(el.clientWidth / OFFICE_W, el.clientHeight / OFFICE_H))
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -31,7 +31,7 @@ function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
 
 interface Props {
   snap: Snapshot
-  demo: boolean
+  preview?: { action: OwnerAction }
   owner?: OwnerState
   /** 09:00부터 지난 분 */
   now: number
@@ -41,14 +41,12 @@ interface Props {
   /** false면 걷던 직원도 멈춘다 */
   playing: boolean
   reducedMotion: boolean
-  selected: RoleId | null
-  onSelect: (id: RoleId | null) => void
+  highlight: RoleId | null
+  onHighlight: (id: RoleId | null) => void
+  onSelect: (id: RoleId) => void
 }
 
 const TAG_H = 22
-/** 밝은 바닥 위에서도 구역 이름이 읽히게 하는 어두운 테두리 */
-const ZONE_SHADOW = '0 0 2px #0a1912, 0 0 2px #0a1912, 0 1px 3px #0a1912'
-
 /** 이름표를 직원 위치에 붙인다. 서로 겹치면 위로 비켜 놓는다. 매 프레임 불리므로 React를 거치지 않는다. */
 function placeTags(scene: OfficeScene, tags: Partial<Record<RoleId, HTMLSpanElement | null>>, scale: number): void {
   const placed: { x: number; y: number; w: number }[] = []
@@ -57,12 +55,16 @@ function placeTags(scene: OfficeScene, tags: Partial<Record<RoleId, HTMLSpanElem
     const el = tags[s.id]
     if (!el) continue
     const a = scene.actors[s.id]
-    let x = Math.round(a.x - a.dir * 12) * scale
+    const hidden = a.moving && el.dataset.highlight !== 'true'
+    if (el.hidden !== hidden) el.hidden = hidden
+    if (hidden) continue
+    let x = Math.round(a.x - a.dir * 8) * scale
     let y = (Math.round(a.y) - 24) * scale
     const w = el.offsetWidth
     // 긴 이름표가 머리 위 말풍선을 덮지 않게 말풍선 반대쪽으로 민다
     if (a.dir === 1) x = Math.min(x, (Math.round(a.x) + 6) * scale - w / 2)
     else x = Math.max(x, (Math.round(a.x) - 5) * scale + w / 2)
+    x = Math.max(w / 2 + 1, Math.min(x, OFFICE_W * scale - w / 2 - 1))
     for (let k = 0; k < 4; k++) {
       const hit = placed.find((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 2 && Math.abs(p.y - y) < TAG_H)
       if (!hit) break
@@ -82,7 +84,7 @@ const SKY_PREVIEW = (() => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 })()
 
-export function OfficeView({ snap, demo, owner = 'away', now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
+export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, playing, reducedMotion, highlight, onHighlight, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
@@ -132,11 +134,12 @@ export function OfficeView({ snap, demo, owner = 'away', now, jump, speed, playi
   }, [phase, snap, now, speed, jump, playing])
 
   useEffect(() => {
-    if (phase === 'ready' && !demo) sceneRef.current?.showOwner(owner)
-  }, [demo, owner, phase])
+    if (phase === 'ready') sceneRef.current?.showOwner(preview?.action ?? owner)
+  }, [preview, owner, phase])
 
-  const compact = scale < 1.5
-  const alerts = attentionRoles(snap).filter((id) => id !== selected).slice(0, 2)
+  const compact = scale < 0.92
+  const prop = highlight && deskPropBounds(highlight)
+  const alerts = attentionRoles(snap).slice(0, 2)
   const pick = (e: React.MouseEvent<HTMLDivElement>): RoleId | null => {
     const scene = sceneRef.current
     if (!scene) return null
@@ -146,14 +149,14 @@ export function OfficeView({ snap, demo, owner = 'away', now, jump, speed, playi
   const mainBusy = snap.main.status !== 'idle'
 
   return (
-    <div ref={stageRef} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-stage">
+    <div className="hq-stage">
       {phase !== 'ready' && (
         <p className="absolute text-sub" role="status">
           {phase === 'loading' ? '사옥 불러오는 중…' : '사옥을 불러오지 못했습니다. 새로고침해 주세요.'}
         </p>
       )}
       {alerts.length > 0 && (
-        <div className="absolute left-1/2 top-2.5 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
+        <div className="absolute left-3 right-3 top-2 z-10 flex justify-center gap-1.5">
           {alerts.map((id) => {
             const st = snap.staff[id]
             const meta = STATUS_META[st.status]
@@ -161,99 +164,101 @@ export function OfficeView({ snap, demo, owner = 'away', now, jump, speed, playi
               <button
                 key={id}
                 type="button"
-                className="flex max-w-full items-center gap-2 whitespace-nowrap rounded border bg-bg px-3 py-1.5 text-[13px] font-semibold"
+                className="flex min-w-0 items-center gap-2 whitespace-nowrap rounded border bg-bg px-2 py-1 text-xs font-semibold max-sm:hidden"
                 style={{ color: meta.color, borderColor: meta.color }}
                 onClick={() => onSelect(id)}
               >
                 {STAFF.find((s) => s.id === id)!.title} · {meta.label}
-                {st.task && <span className="truncate font-medium text-text">{st.task}</span>}
+                {preview && st.task && <span className="truncate font-medium text-text">{st.task}</span>}
               </button>
             )
           })}
         </div>
       )}
-      <div
-        className="relative flex-none shadow-[0_0_0_2px_#23382c]"
-        style={{ width: OFFICE_W * scale, height: OFFICE_H * scale, visibility: phase === 'ready' ? 'visible' : 'hidden' }}
-        data-scale={scale}
-      >
-        {/* 마우스·터치용 지름길. 같은 선택을 옆 직원 목록의 버튼으로도 할 수 있다. */}
+      <div ref={stageRef} className="hq-viewport">
         <div
-          ref={hostRef}
-          className="h-full w-full"
-          onClick={(e) => {
-            const id = pick(e)
-            if (id) onSelect(id)
-          }}
-          onMouseMove={(e) => {
-            e.currentTarget.style.cursor = pick(e) ? 'pointer' : ''
-          }}
-        />
-        {demo ? (
-          <OwnerPreview scale={scale} onPlay={(action) => sceneRef.current?.showOwner(action)} />
-        ) : (
-          <OwnerLabel scale={scale} action={owner} />
-        )}
-        <ul className="sr-only">
-          {STAFF.map((s) => {
-            const st = snap.staff[s.id]
-            return (
-              <li key={s.id}>
-                {s.title}: {STATUS_META[st.status].label}
-                {st.task ? `, ${st.task}` : ''}
-                {st.sessions.length > 1 ? `, 세션 ${st.sessions.length}개` : ''}
-              </li>
-            )
-          })}
-          {mainBusy && (
-            <li>
-              메인 세션: {STATUS_META[snap.main.status].label}
-              {snap.main.task ? `, ${snap.main.task}` : ''}
-            </li>
-          )}
-        </ul>
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-[11px] font-semibold">
-          {scale >= 2 &&
-            ZONES.map((z) => (
-              <span key={z.label} className="absolute whitespace-nowrap text-cream" style={{ left: z.x * scale, top: z.y * scale + 3, textShadow: ZONE_SHADOW }}>
-                {z.label}
-              </span>
-            ))}
-          {STAFF.map((s) => {
-            const st = snap.staff[s.id]
-            const meta = STATUS_META[st.status]
-            const urgent = st.status === 'error' || st.status === 'waiting'
-            return (
-              <span
-                key={s.id}
-                data-tag={s.id}
-                ref={(el) => {
-                  tagRefs.current[s.id] = el
-                }}
-                className={`absolute flex -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded ${
-                  compact ? (selected === s.id ? 'outline-2 outline-offset-2 outline-leaf' : '') : `border bg-bg px-1.5 py-0.5 ${selected === s.id ? 'border-leaf' : 'border-line2'}`
-                }`}
-              >
-                <i className="size-[7px] rounded-xs" style={{ background: meta.color }} />
-                {!compact && s.short}
-                {!compact && (urgent || st.sessions.length > 1) && (
-                  <em className="font-medium not-italic text-sub">
-                    {urgent ? meta.label : ''}
-                    {st.sessions.length > 1 ? ` ×${st.sessions.length}` : ''}
-                  </em>
-                )}
-              </span>
-            )
-          })}
-          {mainBusy && (
+          className="hq-map"
+          style={{ width: OFFICE_W * scale, height: OFFICE_H * scale, visibility: phase === 'ready' ? 'visible' : 'hidden' }}
+          data-scale={scale}
+        >
+          {/* 마우스·터치용 지름길. 같은 선택을 옆 직원 목록의 버튼으로도 할 수 있다. */}
+          <div
+            ref={hostRef}
+            className="h-full w-full"
+            onClick={(e) => {
+              const id = pick(e)
+              if (id) onSelect(id)
+            }}
+            onMouseMove={(e) => {
+              const id = pick(e)
+              e.currentTarget.style.cursor = id ? 'pointer' : ''
+              onHighlight(id)
+            }}
+            onMouseLeave={() => onHighlight(null)}
+          />
+          {prop && (
             <span
-              className="absolute flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded border border-line2 bg-bg px-1.5 py-0.5"
-              style={{ left: (BOARD_RECT.x + BOARD_RECT.w / 2) * scale, top: 39 * scale }}
-            >
-              <i className="size-[7px] rounded-xs" style={{ background: STATUS_META[snap.main.status].color }} />
-              {compact ? '메인' : `메인 세션 · ${snap.main.task ?? ''}`}
-            </span>
+              aria-hidden="true"
+              className="desk-highlight"
+              style={{ left: (prop.x - 3) * scale, top: (prop.y - 3) * scale, width: (prop.w + 6) * scale, height: (prop.h + 6) * scale }}
+            />
           )}
+          <ul className="sr-only">
+            {!preview && <li>사장님 · {owner === 'away' ? '부재' : OWNER_ACTIONS[owner]}</li>}
+            {STAFF.map((s) => {
+              const st = snap.staff[s.id]
+              return (
+                <li key={s.id}>
+                  {s.title}: {STATUS_META[st.status].label}
+                  {st.task ? `, ${st.task}` : ''}
+                  {st.sessions.length > 1 ? `, 세션 ${st.sessions.length}개` : ''}
+                </li>
+              )
+            })}
+            {mainBusy && (
+              <li>
+                메인 세션: {STATUS_META[snap.main.status].label}
+                {snap.main.task ? `, ${snap.main.task}` : ''}
+              </li>
+            )}
+          </ul>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-[11px] font-semibold">
+            {STAFF.map((s) => {
+              const st = snap.staff[s.id]
+              const meta = STATUS_META[st.status]
+              const urgent = st.status === 'error' || st.status === 'waiting'
+              return (
+                <span
+                  key={s.id}
+                  data-tag={s.id}
+                  data-highlight={highlight === s.id}
+                  ref={(el) => {
+                    tagRefs.current[s.id] = el
+                  }}
+                  className="staff-tag"
+                  style={{ borderColor: st.status === 'idle' ? undefined : meta.color }}
+                >
+                  <i className="size-1.5 rounded-xs" style={{ background: meta.color }} />
+                  {!compact && s.short}
+                  {!compact && (urgent || st.sessions.length > 1) && (
+                    <em className="font-medium not-italic text-sub">
+                      {urgent ? meta.label : ''}
+                      {st.sessions.length > 1 ? ` ×${st.sessions.length}` : ''}
+                    </em>
+                  )}
+                </span>
+              )
+            })}
+            {mainBusy && (
+              <span
+                className="absolute flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded border border-line2 bg-bg px-1.5 py-0.5"
+                style={{ left: (BOARD_RECT.x + BOARD_RECT.w / 2) * scale, top: 39 * scale }}
+              >
+                <i className="size-[7px] rounded-xs" style={{ background: STATUS_META[snap.main.status].color }} />
+                {compact ? '메인' : `메인 세션 · ${snap.main.task ?? ''}`}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </div>

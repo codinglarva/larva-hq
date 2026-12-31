@@ -1,5 +1,6 @@
 import type { RoleId, Staff } from '../assets/staff'
 import type { Status } from '../domain/types'
+import { paintDeskProp } from './deskProps'
 import type { Rect } from './painter'
 
 type BoardPainter = (R: Rect, x: number, y: number) => void
@@ -14,19 +15,21 @@ const BOARD: Record<RoleId, BoardPainter> = {
  reviewer:(R,x,y)=>{R(x+2,y+2,13,11,'#16251D');R(x+3,y+4,8,1,'#F28C89');R(x+3,y+6,10,1,'#ADED84');R(x+3,y+8,6,1,'#ADED84');R(x+3,y+10,9,1,'#F28C89');R(x+18,y+2,14,6,'#A9C4F5');R(x+20,y+4,10,1,'#384C72');R(x+20,y+6,6,1,'#384C72')},
 }
 
-function deskExtras(R: Rect, s: Staff, x: number, y: number, t: number) {
+function deskExtras(R: Rect, s: Staff, x: number, y: number) {
   // 칸막이 겸 핀보드
   R(x+7,y-39,38,27,'#3d2a1a');R(x+8,y-38,36,25,s.dark);R(x+8,y-38,36,1,s.accent+'66');
   BOARD[s.id](R,x+9,y-37);
-  // 책상 위 소품 (모니터 오른쪽, 캐릭터에 가리지 않는 자리)
-  const id=s.id;
+  R(x+42,y-2,7,8,'#1b2a22');R(x+43,y-1,5,6,'#2B4C39'); // 휴지통
+}
+
+/** 새 소품과 겹치지 않도록 기존 문구류는 모니터 오른쪽에 놓는다. */
+function paintStationery(R: Rect, id: RoleId, x: number, y: number, t: number) {
   if(id==='analyst'){R(x+19,y-15,4,4,'#F1E6C8');R(x+19,y-16,4,1,'#F3D38C')}
   if(id==='architect'){R(x+18,y-17,2,6,'#35576A');R(x+20,y-16,3,5,'#9BDCF6')}
   if(id==='designer'){R(x+19,y-16,1,5,'#D7B9F5');R(x+21,y-17,1,6,'#F3D38C');R(x+18,y-12,5,2,'#5F4C72')}
   if(id==='implementer'){R(x+18,y-15,5,4,'#F1E6C8');R(x+23,y-14,1,2,'#F1E6C8');const k=(t*.9)%1;if(k<.7)R(x+20,y-18-k*4,1,2,'#F1E6C8aa')}
   if(id==='verifier'){R(x+18,y-16,5,5,'#F2B89F');R(x+19,y-15,3,1,'#704F43');R(x+19,y-13,2,1,'#704F43')}
   if(id==='reviewer'){R(x+17,y-13,7,2,'#A9C4F5');R(x+18,y-15,6,2,'#F3D38C');R(x+17,y-17,6,2,'#F28C89')}
-  R(x+42,y-2,7,8,'#1b2a22');R(x+43,y-1,5,6,'#2B4C39'); // 휴지통
 }
 
 /**
@@ -34,7 +37,7 @@ function deskExtras(R: Rect, s: Staff, x: number, y: number, t: number) {
  * away: 주인이 자리에 없음. t: 애니메이션 시간(초).
  */
 export function paintDesk(R: Rect, s: Staff, x: number, y: number, status: Status, away: boolean, t: number) {
-  deskExtras(R,s,x,y,t);
+  deskExtras(R,s,x,y);
   // chair cushion
   R(x-13-16,y-3,30,6,'#00000022');R(x-13-15,y-4,28,6,s.dark);R(x-13-15,y-4,28,1,s.accent+'88');
   // desk top + front
@@ -43,9 +46,11 @@ export function paintDesk(R: Rect, s: Staff, x: number, y: number, status: Statu
   R(x+1,y+6,2,2,'#3d2a1a');R(x+39,y+6,2,2,'#3d2a1a');
   // nameplate
   R(x+2,y-5,7,2,s.accent);
+  paintDeskProp(R, s.id, x, y)
   // monitor
   const mx=x+24,my=y-27;R(mx+6,my+13,4,3,'#1b2a22');R(mx+3,my+16,10,1,'#1b2a22');
   R(mx-1,my-1,18,15,'#0A1912');R(mx,my,16,13,'#22352b');
+  paintStationery(R, s.id, x + 14, y + 7, t)
   const on=!away&&status!=='unknown'&&status!=='idle';
   const sx=mx+1,sy=my+1,sw=14,sh=11;
   if(!on){R(sx,sy,sw,sh,'#111d17');if(status==='unknown')R(sx+6,sy+5,2,1,'#3b4a42');else if(away&&status!=='idle'){R(sx,sy,sw,sh,'#15261d');R(sx+2+((t*2|0)%9),sy+5,2,1,'#3F7353')}}

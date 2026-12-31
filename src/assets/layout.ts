@@ -67,13 +67,5 @@ export const SPOTS = Object.fromEntries(
   }),
 ) as Record<RoleId, Record<Place, Spot>>
 
-/** 구역 라벨 위치 (논리 좌표) */
-export const ZONES: { label: string; x: number; y: number }[] = [
-  { label: '개인 책상', x: 14, y: 66 },
-  { label: '회의 공간', x: 322, y: 54 },
-  { label: '검수 공간', x: 322, y: 213 },
-  { label: '휴게 공간', x: 32, y: 226 },
-]
-
 /** 메인 세션 상황판(화이트보드) 영역 */
 export const BOARD_RECT = { x: 336, y: 6, w: 92, h: 36 }
