@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import logo from '../assets/logo.svg'
 import type { RoleId } from '../assets/staff'
 import { DONE_LINGER } from '../data/live'
-import type { OwnerState } from '../data/owner'
 import { mockFeed } from '../data/mockFeed'
 import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
 import { supabaseFeed } from '../data/supabaseFeed'
@@ -12,7 +11,8 @@ import { LogView } from './LogView'
 import { OfficeView } from './OfficeView'
 import { ProjectsView } from './ProjectsView'
 import { SidePanel } from './SidePanel'
-import { useLive } from './useLive'
+import { useLive, type Live } from './useLive'
+import { DailyStats } from './DailyStats'
 import { usePlayback, type Playback } from './usePlayback'
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -63,11 +63,13 @@ function DemoApp() {
 /** 연결을 기다리는 동안에도 실제 사옥을 유지한다. */
 function LiveApp({ feed }: { feed: LiveFeed }) {
   const live = useLive(feed)
-  return <Shell source={live.source} play={live.play} link={live.link} owner={live.owner} />
+  return <Shell source={live.source} play={live.play} live={live} loadHistory={feed.loadHistory} />
 }
 
 /** link가 있으면 실시간 화면이다 */
-function Shell({ source, play, link, owner }: { source: OfficeSource; play: Playback; link?: Link; owner?: OwnerState }) {
+function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play: Playback; live?: Live; loadHistory?: LiveFeed['loadHistory'] }) {
+  const link = live?.link
+  const owner = live?.owner
   const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
   const stats = useMemo(() => headerStats(snap), [snap])
@@ -145,7 +147,16 @@ function Shell({ source, play, link, owner }: { source: OfficeSource; play: Play
         </button>
       </header>
       {view === 'projects' && <ProjectsView snap={snap} projects={projects} onSelect={select} />}
-      {view === 'log' && <LogView snap={snap} now={play.now} projects={projects} showMain={source.demo} />}
+      {view === 'log' && (
+        <LogView
+          snap={snap}
+          now={play.now}
+          projects={projects}
+          showMain={source.demo}
+          ownerSignals={live?.ownerSignals}
+          statistics={live && <DailyStats live={live} past={snap.past} loadHistory={loadHistory} />}
+        />
+      )}
       {/* 사옥은 다른 화면을 볼 때도 살려 둔다. 돌아왔을 때 직원이 걷던 자리에서 이어진다. */}
       <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
         <OfficeView
@@ -160,7 +171,7 @@ function Shell({ source, play, link, owner }: { source: OfficeSource; play: Play
           selected={selected}
           onSelect={select}
         />
-        {link && source.events.length === 0 && (owner === 'away' || link !== 'open') && (
+        {link && source.events.length === 0 && (!live?.ownerSignals.length || link !== 'open') && (
           <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line2 bg-bg px-3 py-1.5 text-[13px] text-sub">
             {link === 'open' ? '오늘 기록이 아직 없습니다' : link === 'lost' ? '연결이 끊겨 기록을 받지 못하고 있습니다' : '기록을 불러오는 중입니다'}
           </p>

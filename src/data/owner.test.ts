@@ -28,7 +28,7 @@ it('다른 탭에서 종료해도 진행 중인 대화로 돌아온다', () => {
   expect(ownerAt(turns, at(605))).toBe('away')
 })
 
-it('당일 신호만 사용하고 사장님을 직원, 프로젝트, 일지에 넣지 않는다', () => {
+it('당일 신호만 사용하고 사장님을 직원, 프로젝트에 넣지 않는다', () => {
   const turns = [signal(0, 'working'), signal(35, 'done')]
   expect(ownerAt(turns, Date.UTC(2026, 11, 31, 15))).toBe('away')
   expect(ownerAt([{ ...signal(0, 'working'), project: 'x' }, signal(0, 'error')], at(4))).toBe('away')
@@ -38,7 +38,7 @@ it('당일 신호만 사용하고 사장님을 직원, 프로젝트, 일지에 �
   expect(ownerAt([signal(0, 'done')], at(1))).toBe('away')
 })
 
-it('탭을 계속 열어도 15분을 넘긴 사장님 신호와 자정을 넘긴 신호는 버린다', () => {
+it('애니메이션 계산에서 15분을 넘기거나 날짜가 지난 신호를 제외한다', () => {
   const fresh = [signal(1, 'working')]
   expect(recentSignals(fresh, at(900))).toBe(fresh)
   expect(recentSignals([signal(0, 'working'), ...fresh], at(901))).toEqual(fresh)

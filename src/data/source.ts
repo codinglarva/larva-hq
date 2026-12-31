@@ -1,3 +1,4 @@
+import type { LoadHistory } from './daily'
 import type { Project, SessionEvent } from '../domain/types'
 import { DEMO_END, DEMO_EVENTS } from './demoEvents'
 import { DEMO_PROJECTS } from './demoProjects'
@@ -36,5 +37,6 @@ export interface WireEvent {
 
 /** 실시간 기록을 받아 오는 통로. 다시 붙으면 놓친 기록도 events로 넘긴다. */
 export interface LiveFeed {
+  loadHistory?: LoadHistory
   subscribe(on: { events: (list: WireEvent[]) => void; link: (state: Link) => void }): () => void
 }

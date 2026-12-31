@@ -125,7 +125,7 @@ function StaffDetail({ snap, now, projects, id, onSelect }: Omit<Props, 'selecte
           <dt className="text-sub">위치</dt>
           <dd>{PLACE_LABEL[placeOf(st)]}</dd>
           <dt className="text-sub">오늘 누적</dt>
-          <dd className="tabular-nums">{summary.count ? `작업 ${summary.count}건 · ${formatDuration(summary.minutes)}` : '없음'}</dd>
+          <dd className="tabular-nums">{summary.count ? `세션 ${summary.count}개 · ${formatDuration(summary.minutes)}` : '없음'}</dd>
         </dl>
       </div>
       {st.sessions.length > 1 && (

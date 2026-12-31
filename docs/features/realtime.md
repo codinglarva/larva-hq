@@ -10,7 +10,7 @@
 
 - 화면에서 에이전트에 명령을 보내는 원격 제어
 - 로그인, 다중 사용자
-- 며칠치 이력 분석
+- 지난 날짜의 상세 기록 및 프로젝트별 통계
 - Devin 세션 연동
 
 ## 확정한 결정
@@ -20,8 +20,8 @@
 | 수집·저장·전달 | Supabase 무료 프로젝트 하나 | 사용자 선택. DB와 실시간 전달이 함께 있다 |
 | 열람 범위 | 누구나 | 다른 기기에서 로그인 없이 본다 |
 | 공개 내용 | 상태만. 작업 내용과 폴더 이름은 보내지 않는다 | 누구나 읽을 수 있기 때문 |
-| 보관 | 당일 기록만. 매일 지운다 | 이력 분석은 범위 밖이고, 공개 키로 과거 활동 시각을 읽지 못하게 한다 |
-| 메인 세션 | 직원 6명의 근무일지와 분리한다. 기기에서 명시적으로 켰을 때 사장실에만 반영한다 | 사용자 선택 |
+| 보관 | 상세 기록은 당일만 공개하고 날짜별 활동 횟수는 누적한다 | 지난 날짜의 프로젝트와 활동 시각을 가린다 |
+| 메인 세션 | 명시적으로 켠 기기의 사장님 신호는 사장실과 근무일지에 반영한다 | 사용자 선택 |
 | 첫 도구 | Codex, 다음 Claude Code | 사용자가 가장 많이 쓰는 도구다. 둘 다 훅이 서브에이전트 이름(`agent_type`)을 준다 |
 
 ## 동작
@@ -56,7 +56,7 @@
 
 `role`은 `owner`, `project`는 항상 `null`이다. `session`은 프로젝트용 키와 세션·턴 ID로 만든 요청별 HMAC의 앞 32자리다. 원래 ID가 없으면 건너뛴다. 훅은 프롬프트 안에서 명시적 `$harness-guide`, `$codinglarva-studio:harness-guide`와 해당 스킬 링크만 로컬에서 확인한다. 본문과 프로젝트 식별자는 전송하지 않는다.
 
-[화면 동작 계산](../../src/data/owner.ts)은 같은 턴의 신호만 짝짓는다. 진행 중인 요청이 겹치면 가장 최근 요청을 우선한다. 종료가 유실되면 시작부터 최대 10분만 동작을 보여 준다. 이 시간은 실제 작업의 종료를 판정하지 않는다. 사장님 동작은 직원 집계와 근무일지에 들어가지 않는다. 공개 키는 당일 최근 15분의 익명 신호와 시각을 읽을 수 있다. 실제 행은 기존 일일 삭제 시점까지 보관한다.
+[화면 동작 계산](../../src/data/owner.ts)은 같은 턴의 신호만 짝짓는다. 진행 중인 요청이 겹치면 가장 최근 요청을 우선한다. 종료가 유실되면 시작부터 최대 10분만 동작을 보여 준다. 이 시간은 실제 작업의 종료를 판정하지 않는다. 애니메이션 계산에는 최근 15분의 신호만 쓴다. 근무일지와 공개 API에서는 한국 시각 당일 전체 신호가 보인다. 직원 수와 프로젝트에는 사장님을 포함하지 않는다.
 
 ### 훅과 상태
 
@@ -90,11 +90,11 @@
 
 - 네트워크가 끊기거나 Supabase 프로젝트가 멈춰도 훅은 에이전트 세션을 막거나 늦추지 않는다.
 - Supabase 무료 프로젝트는 7일간 DB 활동이 적으면 멈춘다. 프로젝트가 멈춘 경우 대시보드에서 직접 재개한다.
-- 메인 세션은 직원 근무일지에 나타나지 않는다. 사장님 동작은 선택한 기기에서만 전송한다.
+- 사장님 신호는 선택한 기기에서만 전송한다. 전송에 실패한 활동은 통계에서도 빠진다.
 
 ## 수집 서버 (슬라이스 2)
 
-- 테이블과 권한: [`supabase/migrations/20261228000000_events.sql`](../../supabase/migrations/20261228000000_events.sql). 공개 키는 한국 시각으로 오늘 기록만 읽는다. 매일 00:05에 어제까지의 기록을 지운다.
+- 테이블과 권한: [`supabase/migrations/20261228000000_events.sql`](../../supabase/migrations/20261228000000_events.sql). 공개 키는 한국 시각으로 오늘 기록만 읽는다. 기존 00:05 삭제 작업은 일일 통계 적용 후 집계에 성공한 날짜의 상세 기록만 지운다.
 - 수집 함수: [`supabase/functions/ingest`](../../supabase/functions/ingest/index.ts). 검사 규칙은 [`validate.ts`](../../supabase/functions/ingest/validate.ts)에 있다.
 - 시각은 훅이 보내지 않고 DB가 받은 때로 적는다.
 - Realtime 구독은 채널이 `SUBSCRIBED`가 된 뒤에도 `Subscribed to PostgreSQL` 알림이 오기 전(실측 수 초)에는 기록을 전달하지 않는다. 화면은 그 알림 뒤에 오늘 기록을 한 번 더 읽어야 한다(슬라이스 3).
@@ -106,7 +106,7 @@ POST https://<프로젝트 ID>.supabase.co/functions/v1/ingest
 x-ingest-key: <수집 키>
 content-type: application/json
 
-{"session":"a3f1c29b7d504e68","role":"implementer","status":"working","project":"larva-hq"}
+{"session":"a3f1c29b7d504e68","role":"implementer","status":"working","project":"비공개 프로젝트"}
 ```
 
 | 응답 | 뜻 |
@@ -118,6 +118,16 @@ content-type: application/json
 
 - `session`: 16~64자 16진수. `project`: 글자·숫자·공백·`.`·`_`·`-`로 1~40자, 생략할 수 있다.
 
+### 일일 통계 적용
+
+사장님 신호를 이미 배포한 서버는 Supabase SQL Editor에서 [일일 통계 마이그레이션](../../supabase/migrations/20261231080553_daily_activity.sql) 전체를 기존 `larva-hq-purge` 작업 소유자로 한 번에 실행한다. 이 경로에서는 수집 함수 재배포나 키 교체가 필요 없다. 기존 작업을 찾지 못하면 다른 작업을 새로 만들지 않고 중단한다. 대시보드에서 직접 적용한 경우 나중에 CLI를 쓰기 전 마이그레이션 이력을 확인한다.
+
+- 저장 전 트리거가 기존 별칭과 새 별칭을 `비공개 프로젝트`로 바꾼다. 회사 폴더는 기기에서 먼저 가린다. 직원의 유효한 개인 익명 ID는 유지한다. 사장님의 프로젝트는 반드시 null이다.
+- 한국 시각 자정이 지나면 전날 상세는 공개 조회에서 빠진다. 00시 05분에 `larva_internal.close_days()`가 전날까지 미집계 날짜를 처리한다. 같은 트랜잭션에서 집계한 날짜의 원본을 지운다. 실패하면 원본이 남아 다음 실행 때 재처리된다.
+- `daily_activity`는 날짜와 역할당 한 행이다. 사장님은 `working` 또는 `guide`인 서로 다른 요청 수와 그중 Guide 수, 직원은 `working` 또는 `review`가 있었던 고유 세션 수를 센다. 일자는 DB 수신 시각 기준이다. 자정 후 종료만 온 세션은 다음 날에 더하지 않는다. 활동이 없던 날도 0으로 남긴다.
+- [근무일지](../../src/ui/LogView.tsx)는 [오늘 기록](../../src/data/ownerLog.ts)과 [날짜별 통계](../../src/ui/DailyStats.tsx)를 나눠 보여준다. 공개 키로 `daily_activity`의 `day, role, activity_count, guide_count`만 읽고 오늘은 수신한 신호로 계산한다. 데이터 조회 실패 시 오늘만 표시하고 다시 조회할 수 있다.
+- 적용 직후 `select jobname, schedule, command from cron.job where jobname = 'larva-hq-purge';` 결과가 한 행이고 실행 명령이 `select larva_internal.close_days()`인지 확인한다. [회귀 테스트](../../supabase/tests/daily_activity.sql)는 격리된 로컬 DB에서만 실행한다.
+
 ### 사장님 신호 배포
 
 GitHub Pages는 `main`을 푸시하면 자동으로 바뀐다. Supabase 서버는 프로젝트 관리 계정으로 저장소 루트에서 한 번만 갱신한다. 수집 키는 교체하지 않는다.
@@ -128,7 +138,7 @@ npx supabase link --project-ref wiyjolrsxeenmsutdbxl
 npx supabase db push --dry-run
 ```
 
-기존 서버의 적용 대기 목록에 [사장님 신호 마이그레이션](../../supabase/migrations/20261231000000_owner_signals.sql)만 있는지 확인한다. 기존 `events` 생성 파일이 다시 보이면 먼저 프로젝트와 마이그레이션 이력을 대조한다. DB를 적용한 다음 수집 함수를 올린다. 기존 `config.toml`의 수집 키 검증 설정을 유지한다.
+직원 전용 서버에서 업그레이드하면 [사장님 신호 마이그레이션](../../supabase/migrations/20261231000000_owner_signals.sql)과 일일 통계 마이그레이션 순으로 적용한다. 기존 `events` 생성 파일이 다시 보이면 먼저 프로젝트와 마이그레이션 이력을 대조한다. DB를 적용한 다음 수집 함수를 올린다. 기존 `config.toml`의 수집 키 검증 설정을 유지한다.
 
 ```powershell
 npx supabase db push
@@ -143,13 +153,13 @@ npx supabase functions deploy ingest --project-ref wiyjolrsxeenmsutdbxl --use-ap
 - 설치: [`hooks/install-codex.mjs`](../../hooks/install-codex.mjs). 스크립트를 `~/.config/larva-hq/report.mjs`로 복사하고, `~/.codex/hooks.json`에 직원 훅 4개와 선택한 경우 사장님 훅 3개를 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
 - 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다. 한 번의 역할 호출은 시작할 때 정한 분류를 `state/<세션 해시>.project`에 적어 완료까지 쓰고 지운다(회사 폴더는 언제나 먼저). 설치하면 `doctor.mjs`도 설정 폴더에 복사된다.
 - 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projectKey`(프로젝트용 키), `company`(회사 폴더), `accounts`(허용한 계정·그룹), `personal`(개인 폴더), `owner`(사장님 훅 활성화). 예전의 `projects`(폴더 → 별칭)는 읽지 않는다.
-- 프로젝트 분류: [`hooks/project.mjs`](../../hooks/project.mjs). 수집 함수와 DB는 그대로다.
+- 프로젝트 분류: [`hooks/project.mjs`](../../hooks/project.mjs). DB에서는 별칭 노출을 한 번 더 막는다.
   1. 작업 폴더가 `company` 안이면 Git을 읽지 않고 `비공개 프로젝트`. 링크를 푼 경로와 풀지 않은 경로 중 하나라도 안이면 회사로 본다.
   2. 가장 가까운 `.git`의 설정 파일에서 `origin` 주소를 직접 읽는다(`git` 명령을 실행하지 않는다). 워크트리와 서브모듈은 `.git` 파일이 가리키는 곳을 따라간다. 읽지 못하거나, Git이 받지 않는 줄이 있거나, 실제 원격을 알 수 없으면(`include`, `url.*.insteadOf`, 워크트리 전용 설정 `config.worktree`의 원격) 보내지 않는다(`git-error`). 사용자 전체 설정(`~/.gitconfig`)은 읽지 않는다. `.git`이 회사 폴더 안의 저장소를 가리키는 워크트리도 회사로 본다. `origin` 없이 다른 원격만 있으면 보내지 않는다.
   3. 주소를 `호스트/소유자…/저장소`로 정리한다. 소문자로 통일하고 인증 정보, 포트, 끝의 `.git`과 `/`를 뗀다. `github.com`, `gitlab.com`(과 두 서비스의 443 SSH 호스트)만 받는다. `accounts`의 항목과 경로 단위로 앞부분이 같아야 하며, 아니면 보내지 않는다.
   4. ID는 `HMAC-SHA-256(projectKey, 정리한 주소)`의 앞 32자리에 `gh1_`·`gl1_`을 붙인다.
   5. 원격이 하나도 없으면 `personal` 안일 때만 `lo1_` ID를 만든다. 대상은 저장소 폴더, 저장소가 없으면 `personal` 바로 아래 폴더의 실제 경로다.
-- 표시 이름: [`src/data/projectNames.ts`](../../src/data/projectNames.ts)에 있으면 그 이름, 없으면 `GitHub A7F2`·`GitLab C920`·`로컬 A7F2`. 앞 네 자리가 겹치면 자릿수를 늘린다. `비공개 프로젝트`와 예전 별칭 기록은 그대로 보인다.
+- 표시 이름: [`src/data/projectNames.ts`](../../src/data/projectNames.ts)에 있으면 그 이름, 없으면 `GitHub A7F2`·`GitLab C920`·`로컬 A7F2`. 앞 네 자리가 겹치면 자릿수를 늘린다. 예전 별칭은 `비공개 프로젝트`로 통합한다.
 
 | Codex 훅 | 보내는 상태 |
 |---|---|

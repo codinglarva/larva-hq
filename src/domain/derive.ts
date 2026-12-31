@@ -118,7 +118,7 @@ export function headerStats(snap: Snapshot): HeaderStats {
 }
 
 export interface WorkSummary {
-  /** 작업·검토를 시작한 횟수 */
+  /** 작업·검토 신호가 있던 고유 세션 수 */
   count: number
   /** 작업·검토에 쓴 시간(분) */
   minutes: number
@@ -127,6 +127,7 @@ export interface WorkSummary {
 /** 직원별 오늘 누적. 세션마다 작업·검토 상태였던 구간을 더한다. past는 시간순이어야 한다. */
 export function workSummary(past: SessionEvent[], now: number): Record<RoleId, WorkSummary> {
   const out = Object.fromEntries(ROLE_IDS.map((id) => [id, { count: 0, minutes: 0 }])) as Record<RoleId, WorkSummary>
+  const counted = new Set<string>()
   const open = new Map<string, { role: RoleId; since: number }>()
   const close = (session: string, t: number) => {
     const o = open.get(session)
@@ -135,10 +136,12 @@ export function workSummary(past: SessionEvent[], now: number): Record<RoleId, W
     open.delete(session)
   }
   for (const e of past) {
-    close(e.session, e.t)
+    const key = `${e.role}:${e.session}`
+    close(key, e.t)
     if (e.role && (e.status === 'working' || e.status === 'review')) {
-      open.set(e.session, { role: e.role, since: e.t })
-      out[e.role].count++
+      open.set(key, { role: e.role, since: e.t })
+      if (!counted.has(key)) out[e.role].count++
+      counted.add(key)
     }
   }
   for (const session of [...open.keys()]) close(session, now)

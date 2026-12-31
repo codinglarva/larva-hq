@@ -90,10 +90,10 @@ describe('formatClock', () => {
 })
 
 describe('workSummary', () => {
-  it('작업·검토 구간만 더하고 입력 대기 시간은 빼낸다', () => {
+  it('작업·검토 구간의 시간만 더하고 재개한 세션은 한 건으로 센다', () => {
     // 개발 선임: 24~30 작업, 30~34 입력 대기, 34~42 작업, 42~45 검토
     const s = at(45)
-    expect(workSummary(s.past, 45).implementer).toEqual({ count: 3, minutes: 6 + 8 + 3 })
+    expect(workSummary(s.past, 45).implementer).toEqual({ count: 1, minutes: 6 + 8 + 3 })
   })
 
   it('같은 역할의 두 세션은 각각 더한다', () => {
