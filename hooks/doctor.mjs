@@ -9,9 +9,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { classify, fingerprint } from './project.mjs'
+import { OWNER_EVENTS, STAFF_EVENTS, reportsTo } from './events.mjs'
 
 const ROLES = ['analyst', 'architect', 'designer', 'implementer', 'verifier', 'reviewer']
-const EVENTS = ['SubagentStart', 'SubagentStop', 'PermissionRequest', 'PostToolUse']
 
 const read = (file) => {
   try {
@@ -64,8 +64,8 @@ export async function diagnose({ home, codex, cwd, now = Date.now(), local = fal
   const major = Number(process.versions.node.split('.')[0])
   add(major >= 18, `Node.js ${process.versions.node}${major >= 18 ? '' : ' (18 이상이 필요)'}`)
 
-  const scripts = ['report.mjs', 'project.mjs'].every((name) => fs.existsSync(path.join(home, name)))
-  add(scripts, `훅 스크립트 ${path.join(home, 'report.mjs')}${scripts ? '' : ' 또는 project.mjs 가 없음. node hooks/install-codex.mjs 를 실행하세요'}`)
+  const scripts = ['report.mjs', 'project.mjs', 'events.mjs'].every((name) => fs.existsSync(path.join(home, name)))
+  add(scripts, `훅 스크립트 ${path.join(home, 'report.mjs')}${scripts ? '' : ' 또는 함께 설치하는 파일이 없음. node hooks/install-codex.mjs 를 실행하세요'}`)
 
   const config = read(path.join(home, 'config.json'))
   if (!config) add(false, `설정 파일 ${path.join(home, 'config.json')} 이 없거나 JSON이 아님. node hooks/install-codex.mjs 를 실행하세요`)
@@ -80,8 +80,15 @@ export async function diagnose({ home, codex, cwd, now = Date.now(), local = fal
   }
 
   const hooks = read(path.join(codex, 'hooks.json'))?.hooks ?? {}
-  const missing = EVENTS.filter((event) => !JSON.stringify(hooks[event] ?? []).includes('report.mjs'))
-  add(missing.length === 0, missing.length ? `Codex 훅 등록 누락: ${missing.join(', ')}` : `Codex 훅 4개 등록됨 (${path.join(codex, 'hooks.json')})`)
+  const script = path.join(home, 'report.mjs')
+  const registered = (name) => (hooks[name] ?? []).some((group) => group.hooks?.some((hook) => reportsTo(hook, script)))
+  const missing = STAFF_EVENTS.filter((event) => !registered(event))
+  add(missing.length === 0, missing.length ? `Codex 직원 훅 등록 누락: ${missing.join(', ')}` : `Codex 직원 훅 4개 등록됨 (${path.join(codex, 'hooks.json')})`)
+  const owner = config?.owner === true
+  if (owner) {
+    const absent = OWNER_EVENTS.filter((event) => !registered(event))
+    add(!absent.length, absent.length ? `사장님 훅 등록 누락: ${absent.join(', ')}. node hooks/install-codex.mjs --owner 를 실행하세요` : '사장님 훅 3개 등록됨')
+  } else add(null, '사장님 훅 꺼짐. 켜려면 node hooks/install-codex.mjs --owner 를 실행하세요')
 
   const dirs = [path.join(codex, 'agents'), path.join(cwd, '.codex', 'agents')]
   const found = ROLES.filter((role) => dirs.some((dir) => fs.existsSync(path.join(dir, `${role}.toml`))))
@@ -97,7 +104,13 @@ export async function diagnose({ home, codex, cwd, now = Date.now(), local = fal
     const min = Math.round((now - Date.parse(at)) / 60000)
     return Number.isFinite(min) ? `${min}분 전` : '시각 미상'
   }
-  if (!last.hook) add(null, 'Codex가 훅을 실행한 기록이 아직 없음. /hooks 에서 훅 4개를 신뢰했는지, 설치 뒤 Codex를 새로 열었는지 확인하세요')
+  if (owner) {
+    const sent = read(path.join(home, 'last-owner.json'))
+    if (!sent) add(null, '사장님 훅 기록 없음. /hooks 에서 UserPromptSubmit, Stop, Interrupt를 신뢰한 뒤 새 대화에서 확인하세요')
+    else if (sent.reason) add(null, `마지막 사장님 동작은 보내지 않음 (${ago(sent.at)}): ${SKIP_TEXT[sent.reason] ?? sent.reason}`)
+    else add(sent.result === 201, `마지막 사장님 전송: ${sent.event} ${sent.status} → ${sent.result} (${ago(sent.at)})`)
+  }
+  if (!last.hook) add(null, 'Codex가 직원 훅을 실행한 기록이 아직 없음. /hooks 에서 직원 훅 4개를 신뢰했는지, 설치 뒤 Codex를 새로 열었는지 확인하세요')
   else {
     add(null, `마지막 훅 실행: ${ago(last.hook.at)} (${last.hook.event})`)
     if (!last.agent) add(null, '역할(하위 에이전트)에서 온 훅은 아직 없음')

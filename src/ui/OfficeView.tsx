@@ -2,20 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BOARD_RECT, OFFICE_H, OFFICE_W, ZONES } from '../assets/layout'
 import { STATUS_META } from '../assets/palette'
 import { STAFF, type RoleId } from '../assets/staff'
+import type { LiveOwner } from '../data/owner'
 import { attentionRoles } from '../domain/derive'
 import type { Snapshot } from '../domain/types'
 import { OfficeScene } from '../office/OfficeScene'
+import type { OwnerAction } from '../office/paintOwner'
+import { OwnerPreview } from './OwnerPreview'
 
 type Phase = 'loading' | 'ready' | 'error'
 
-/** 영역에 들어가는 가장 큰 정수 배율. 픽셀이 뭉개지지 않도록 소수 배율은 쓰지 않는다. */
-function useIntegerScale(ref: React.RefObject<HTMLElement | null>): number {
+/** 2배 이상은 정수 배율을 유지하고, 좁은 화면에서는 사장실까지 보이도록 축소한다. */
+function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
   const [scale, setScale] = useState(1)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const measure = () =>
-      setScale(Math.max(1, Math.floor(Math.min((el.clientWidth - 24) / OFFICE_W, (el.clientHeight - 24) / OFFICE_H))))
+    const measure = () => {
+      if (!el.clientWidth || !el.clientHeight) return
+      const fit = Math.min((el.clientWidth - 24) / OFFICE_W, (el.clientHeight - 24) / OFFICE_H)
+      setScale(fit >= 2 ? Math.floor(fit) : fit >= 1 ? Math.floor(fit * 4) / 4 : Math.max(1 / 40, Math.floor(fit * 40) / 40))
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
@@ -26,6 +32,7 @@ function useIntegerScale(ref: React.RefObject<HTMLElement | null>): number {
 
 interface Props {
   snap: Snapshot
+  owner?: LiveOwner
   /** 09:00부터 지난 분 */
   now: number
   /** 값이 바뀌면 직원을 걷게 하지 않고 바로 배치한다 */
@@ -75,12 +82,12 @@ const SKY_PREVIEW = (() => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 })()
 
-export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
+export function OfficeView({ snap, owner, now, jump, speed, playing, reducedMotion, selected, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
   const [phase, setPhase] = useState<Phase>('loading')
-  const scale = useIntegerScale(stageRef)
+  const scale = useOfficeScale(stageRef)
   const tagRefs = useRef<Partial<Record<RoleId, HTMLSpanElement | null>>>({})
   const scaleRef = useRef(scale)
   scaleRef.current = scale
@@ -124,7 +131,21 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
     lastJump.current = jump
   }, [phase, snap, now, speed, jump, playing])
 
-  const compact = scale < 2
+  const [preview, setPreview] = useState<OwnerAction | null>(null)
+  // 실시간 사옥에서만 미리보기를 자동으로 닫는다. 새 신호가 오면 즉시 실제 동작으로 돌아간다.
+  const liveState = owner?.state
+  useEffect(() => { setPreview(null) }, [liveState, owner?.revision])
+  useEffect(() => {
+    if (!preview || !liveState) return
+    const timer = setTimeout(() => setPreview(null), 8000)
+    return () => clearTimeout(timer)
+  }, [liveState, preview])
+  const action = preview ?? liveState ?? 'work'
+  useEffect(() => {
+    if (phase === 'ready') sceneRef.current?.showOwner(action)
+  }, [action, phase])
+
+  const compact = scale < 1.5
   const alerts = attentionRoles(snap).filter((id) => id !== selected).slice(0, 2)
   const pick = (e: React.MouseEvent<HTMLDivElement>): RoleId | null => {
     const scene = sceneRef.current
@@ -135,7 +156,7 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
   const mainBusy = snap.main.status !== 'idle'
 
   return (
-    <div ref={stageRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-stage">
+    <div ref={stageRef} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-stage">
       {phase !== 'ready' && (
         <p className="absolute text-sub" role="status">
           {phase === 'loading' ? '사옥 불러오는 중…' : '사옥을 불러오지 못했습니다. 새로고침해 주세요.'}
@@ -178,6 +199,10 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
             e.currentTarget.style.cursor = pick(e) ? 'pointer' : ''
           }}
         />
+        <OwnerPreview scale={scale} action={action} onPlay={(next) => {
+          if (next === action) sceneRef.current?.showOwner(next)
+          setPreview(next)
+        }} />
         <ul className="sr-only">
           {STAFF.map((s) => {
             const st = snap.staff[s.id]
@@ -197,7 +222,7 @@ export function OfficeView({ snap, now, jump, speed, playing, reducedMotion, sel
           )}
         </ul>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-[11px] font-semibold">
-          {!compact &&
+          {scale >= 2 &&
             ZONES.map((z) => (
               <span key={z.label} className="absolute whitespace-nowrap text-cream" style={{ left: z.x * scale, top: z.y * scale + 3, textShadow: ZONE_SHADOW }}>
                 {z.label}

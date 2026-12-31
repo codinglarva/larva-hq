@@ -76,9 +76,16 @@ export function daylight(minute: number): Daylight {
 /** 창 세 개의 왼쪽 x. 유리는 44×26이고 창밖 풍경은 셋을 이어 붙인 한 장면이다. */
 export const WINDOW_XS = [30, 124, 218]
 export const WINDOW_Y = 10
+export const OWNER_WINDOW = { x: 524, w: 72 }
 const GLASS_W = 44
 const GLASS_H = 26
 const PAN_W = GLASS_W * WINDOW_XS.length
+
+// 창마다 같은 전경에서 보이는 구간과 화면 위치를 지정한다.
+const PANES = [
+  ...WINDOW_XS.map((x, i) => ({ x, w: GLASS_W, offset: i * GLASS_W })),
+  { ...OWNER_WINDOW, offset: 0 },
+]
 
 /* 먼 건물 윤곽: [x, 폭, 높이] */
 const CITY = [[0, 9, 5], [9, 6, 9], [15, 10, 4], [25, 5, 7], [30, 12, 3], [42, 7, 8], [49, 8, 5], [57, 5, 10], [62, 11, 4], [73, 6, 7], [79, 9, 3], [88, 7, 9], [95, 10, 5], [105, 6, 7], [111, 9, 4], [120, 12, 6]]
@@ -91,14 +98,13 @@ const CLOUDS = [[0, 4, 9], [47, 8, 7], [88, 3, 11], [120, 10, 6]]
  */
 export function paintSky(R: Rect, minute: number, t: number): void {
   const d = daylight(minute)
-  // 창살 뒤로 가려지는 부분 없이 이어진 장면의 x를 실제 창 위치로 옮겨 찍는다
   const P = (px: number, py: number, w: number, h: number, color: string) => {
-    for (let n = 0; n < WINDOW_XS.length; n++) {
-      const x0 = Math.max(px, n * GLASS_W)
-      const x1 = Math.min(px + w, (n + 1) * GLASS_W)
-      const y0 = Math.max(py, 0)
-      const y1 = Math.min(py + h, GLASS_H)
-      if (x1 > x0 && y1 > y0) R(WINDOW_XS[n] + x0 - n * GLASS_W, WINDOW_Y + y0, x1 - x0, y1 - y0, color)
+    const y0 = Math.max(py, 0)
+    const y1 = Math.min(py + h, GLASS_H)
+    for (const pane of PANES) {
+      const x0 = Math.max(px, pane.offset)
+      const x1 = Math.min(px + w, pane.offset + pane.w)
+      if (x1 > x0 && y1 > y0) R(pane.x + x0 - pane.offset, WINDOW_Y + y0, x1 - x0, y1 - y0, color)
     }
   }
 
@@ -158,4 +164,8 @@ export function paintSky(R: Rect, minute: number, t: number): void {
     R(wx + 21, WINDOW_Y, 2, GLASS_H, '#0E1C15')
     R(wx, WINDOW_Y + 12, GLASS_W, 1, '#0E1C15')
   }
+
+  // 사장실은 가로로 긴 창에 세로 창살 두 개를 둔다.
+  R(OWNER_WINDOW.x, WINDOW_Y + 12, OWNER_WINDOW.w, 1, '#0E1C15')
+  for (const dx of [23, 48]) R(OWNER_WINDOW.x + dx, WINDOW_Y, 2, GLASS_H, '#10251D')
 }

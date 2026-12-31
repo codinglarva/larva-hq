@@ -1,5 +1,5 @@
 # <img src="./src/assets/logo.svg" alt="" height="40" /> larva-hq
-CodingLarva Studio 픽셀 아트 사옥 관제 화면 (AI 에이전트 작업 상태 시각화, 프론트엔드 데모)
+CodingLarva Studio의 여섯 직원과 사장님이 일하는 640×360 픽셀 사옥입니다. 직원의 작업 상태와 오늘의 근무일지를 볼 수 있습니다.
 
 ## 바로 보기
 
@@ -11,7 +11,7 @@ CodingLarva Studio 픽셀 아트 사옥 관제 화면 (AI 에이전트 작업 �
 
 Node.js 18 이상이 필요합니다. macOS, Linux, Windows에서 같은 명령을 씁니다.
 
-1. Supabase 대시보드(Edge Functions → Secrets)에서 `INGEST_KEY`를 새 무작위 값으로 바꿉니다. 값은 `openssl rand -hex 32`로 만들 수 있습니다.
+1. 서버에 등록한 `INGEST_KEY`를 준비합니다. 처음 서버를 구축할 때만 Supabase 대시보드의 Edge Functions → Secrets에 새 무작위 값을 등록합니다. 기존 기기의 키는 그대로 씁니다.
 2. `node hooks/install-codex.mjs`를 실행하고 그 값을 입력합니다. 나중에 키를 바꾸면 다시 실행해 새 값을 입력합니다.
 3. 이어서 프로젝트를 구분하는 설정을 묻습니다. 각 질문은 여러 번 답할 수 있고 Enter를 누르면 넘어갑니다.
    - **프로젝트용 키**: 처음 설치하는 기기에서는 Enter를 눌러 새로 만듭니다. 다른 기기에서는 첫 기기의 `config.json`에 있는 `projectKey` 값을 붙여 넣습니다. 값이 다르면 같은 저장소가 기기마다 다른 프로젝트로 보입니다.
@@ -22,7 +22,25 @@ Node.js 18 이상이 필요합니다. macOS, Linux, Windows에서 같은 명령�
 
 나중에 더하려면 설치 명령을 다시 실행합니다(키는 Enter로 유지). 지우거나 고치려면 `~/.config/larva-hq/config.json`(Windows는 `%USERPROFILE%\.config\larva-hq\config.json`)의 `company`, `accounts`, `personal`을 직접 편집합니다. 훅을 갱신할 때도 설치 명령을 다시 실행합니다.
 
-그 뒤로는 평소대로 Codex를 쓰면 됩니다. `implementer`, `verifier` 같은 역할을 부를 때마다 해당 직원이 움직입니다. 메인 세션이 직접 한 작업은 나오지 않습니다.
+그 뒤로는 평소대로 Codex를 쓰면 됩니다. `implementer`, `verifier` 같은 역할을 부를 때마다 해당 직원이 움직입니다. 직원 근무일지에는 이 여섯 역할의 작업만 남습니다.
+
+### 사장님 동작 켜기
+
+오른쪽 사장실의 **사장님 ▾**에서 출근, 업무, 업무 지시, Guide 학습, 휴식, 퇴근을 미리 볼 수 있습니다. 미리보기는 이 화면 안에서만 재생합니다. [모의 실시간 사옥](https://codinglarva.github.io/larva-hq/?live=mock)에서는 대화부터 Guide 학습까지 자동으로 재생합니다.
+
+실제 대화 연동은 기기마다 선택합니다. [서버에 사장님 신호를 한 번 반영](docs/features/realtime.md#사장님-신호-배포)한 다음 기존 설치 폴더에서 실행합니다. 키와 폴더 설정은 유지됩니다.
+
+```powershell
+git pull --ff-only
+node hooks/install-codex.mjs --owner
+node hooks/doctor.mjs --local
+```
+
+Codex를 새로 열고 `/hooks`에서 Larva HQ의 `UserPromptSubmit`, `Stop`, `Interrupt` 명령을 확인해 신뢰합니다. 허용한 폴더에서 메시지를 보내면 사장님이 업무 지시를 하고, `$harness-guide` 또는 `$codinglarva-studio:harness-guide`를 명시하면 책을 펼칩니다. 자연어로 호출된 스킬은 구분하지 않습니다. 응답이 끝나거나 중단되면 잠시 쉬고 퇴근합니다. 종료 신호가 사라져도 시작 후 10분이 지나면 화면에서 퇴장합니다.
+
+**공개 범위**는 회사 폴더를 포함해 아래 분류에서 전송을 허용한 폴더입니다. 사장님 신호에는 프로젝트 값이 없고, 대화 내용·경로·원래 세션 ID는 전송하지 않습니다. 누구나 한국 시각 당일의 최근 15분 동안 요청별 익명 ID, 일반 요청·Guide·종료 여부, 수신 시각을 조회할 수 있습니다. DB는 기존 일일 삭제 일정을 따릅니다. 사장님은 직원 수, 프로젝트, 근무일지에서 제외합니다.
+
+끄려면 `node hooks/install-codex.mjs --no-owner`를 실행합니다. 직원 훅 4개는 유지됩니다. `node hooks/doctor.mjs --local`에서 사장님 훅 3개 등록과 마지막 전송 결과를 따로 확인할 수 있습니다.
 
 ### 프로젝트가 보이는 방식
 

@@ -4,7 +4,7 @@
 // Codex와 Claude Code의 훅이 stdin으로 주는 JSON을 읽는다. 프롬프트, 경로, 파일 이름은 보내지 않는다.
 // 프로젝트는 project.mjs가 내 기기에서 가려 익명 ID나 "비공개 프로젝트"로만 보낸다.
 // 어떤 경우에도 출력 없이 0으로 끝나 에이전트 세션을 막지 않는다.
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -75,11 +75,52 @@ function note(patch) {
   } catch {}
 }
 
+function send(config, body, timeout = 3000) {
+  return fetch(config.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-ingest-key': config.key },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+    redirect: 'error',
+  })
+}
+
+const nonempty = (value) => typeof value === 'string' && value.trim().length > 0
+// Codex의 $스킬 호출과 Markdown 스킬 멘션만 확인한다. 일반 문장 속 Guide는 추측하지 않는다.
+const GUIDE = /(?:^|\s)\$(?:codinglarva-studio:)?harness-guide(?=$|[\s,.!?])|\[\$?(?:codinglarva-studio:)?harness-guide\]\(skill:\/\/[^\s)]+\/harness-guide\)/
+
+/** 대화 본문과 프로젝트 구분은 기기를 떠나지 않는다. 같은 턴의 시작과 종료만 이어진다. */
+async function reportOwner(event, at) {
+  if (event.agent_id != null || event.agent_type != null || !nonempty(event.session_id) || !nonempty(event.turn_id)) return
+  const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))
+  if (config.owner !== true || !nonempty(config.projectKey) || !nonempty(config.key)) return
+  const name = event.hook_event_name
+  if (name === 'UserPromptSubmit' && !nonempty(event.prompt)) return
+  const { classify } = await import('./project.mjs')
+  const found = classify(event.cwd, config)
+  const file = path.join(HOME, 'last-owner.json')
+  const record = (result) => fs.writeFileSync(file, JSON.stringify({ at, event: name, ...result }) + '\n', { mode: 0o600 })
+  if (!found.project) return record({ reason: found.reason })
+  const session = createHmac('sha256', config.projectKey)
+    .update(JSON.stringify(['larva-hq:owner', event.session_id, event.turn_id]))
+    .digest('hex').slice(0, 32)
+  const status = name === 'UserPromptSubmit' ? (GUIDE.test(event.prompt) ? 'guide' : 'working') : 'done'
+  try {
+    const res = await send(config, { session, role: 'owner', status, project: null }, name === 'Interrupt' ? 2000 : 3000)
+    record({ status, result: res.status })
+  } catch {
+    record({ status, result: 'error' })
+  }
+}
+
 async function main() {
   const event = JSON.parse(fs.readFileSync(0, 'utf8'))
   if (!event) return
   const at = new Date().toISOString()
-  const name = typeof event.hook_event_name === 'string' ? event.hook_event_name.slice(0, 40) : null
+  const name = event.hook_event_name
+  const { OWNER_EVENTS, STAFF_EVENTS } = await import('./events.mjs')
+  if (OWNER_EVENTS.includes(name)) return reportOwner(event, at)
+  if (!STAFF_EVENTS.includes(name)) return
   note({ hook: { at, event: name } })
   if (event.agent_id || event.agent_type) note({ agent: { at, event: name, agent_type: typeof event.agent_type === 'string' ? event.agent_type.slice(0, 40) : null } })
   if (!ROLES.includes(event.agent_type) || !event.agent_id) return
@@ -95,12 +136,7 @@ async function main() {
     // 진단 기록에는 분류 이름과 제외 사유만 남긴다. ID, 경로, 원격 주소는 적지 않는다.
     note({ project: { at, kind: found.kind, reason: found.reason ?? null } })
     if (!found.project) return
-    const res = await fetch(config.url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-ingest-key': config.key },
-      body: JSON.stringify({ session, role: event.agent_type, status, project: found.project }),
-      signal: AbortSignal.timeout(3000),
-    })
+    const res = await send(config, { session, role: event.agent_type, status, project: found.project })
     note({ sent: { ...sent, result: res.status } })
   } catch (error) {
     note({ sent: { ...sent, result: String(error?.name ?? 'error') } })

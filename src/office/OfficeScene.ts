@@ -1,13 +1,15 @@
 import { Application, Container, Graphics, Sprite, Texture, type Ticker } from 'pixi.js'
-import { BOARD_RECT, OFFICE_H, OFFICE_W, PARTITION_SPANS, PARTITION_X, SPOTS } from '../assets/layout'
+import { BOARD_RECT, OFFICE_H, OFFICE_W, OWNER_SEAT, PARTITION_SPANS, PARTITION_X, SPOTS } from '../assets/layout'
+import ownerSprite from '../assets/sprites/owner.svg'
 import { SPRITE_H, SPRITE_W, STAFF, type RoleId } from '../assets/staff'
 import { placeOf } from '../domain/derive'
 import type { Snapshot, Status } from '../domain/types'
-import { WINDOW_XS, WINDOW_Y, daylight, paintSky } from './daylight'
+import { OWNER_WINDOW, WINDOW_XS, WINDOW_Y, daylight, paintSky } from './daylight'
 import { WALK_SPEED, createActor, retarget, stepActor, type Actor } from './actors'
 import { LARVA_H, LARVA_W, paintAmbient, paintBubble, paintLarva } from './paintActors'
-import { paintBackground } from './paintBackground'
-import { paintDesk, paintMeetingTable, paintReviewBench } from './paintFurniture'
+import { paintBackground, paintOfficeDetails } from './paintBackground'
+import { paintDesk, paintReviewBench } from './paintFurniture'
+import { paintOwner, type OwnerAction } from './paintOwner'
 import { createGlow, createPainted, type Painted } from './painter'
 
 /** 책상 캔버스 안에서 책상 기준점이 놓이는 위치 */
@@ -16,7 +18,7 @@ const DESK_OY = 41
 const DESK_W = 82
 const DESK_H = 52
 
-const LAMPS = [86, 180, 274, 394]
+const LAMPS = [86, 180, 274, 394, OWNER_WINDOW.x + OWNER_WINDOW.w / 2]
 const DESK_GLOW: Partial<Record<Status, string>> = {
   working: '#8fe07a30',
   done: '#f3d38c38',
@@ -68,7 +70,7 @@ interface Larva {
 }
 
 /**
- * 사옥 장면. 480×280 논리 해상도로만 그리고, 확대는 캔버스 CSS 크기(정수 배율)에 맡긴다.
+ * 사옥 장면. 640×360 논리 해상도로 그리고, 화면 크기에 맞게 CSS로 확대한다.
  * 이 클래스는 Snapshot만 알고 React나 데이터 출처를 모른다.
  */
 export class OfficeScene {
@@ -90,15 +92,18 @@ export class OfficeScene {
 
   private snap: Snapshot | null = null
   private t = 0
+  private ownerImage!: HTMLCanvasElement
+  private ownerAction: OwnerAction = 'work'
+  private ownerStarted = 0
   private world = new Container()
   private light = new Container()
   private larvae = {} as Record<RoleId, Larva>
   private desks = {} as Record<RoleId, Layer>
   private deskGlow = {} as Record<RoleId, Sprite>
   private deskLamps: Sprite[] = []
-  private bench = layer(36, 100, 378, 176)
+  private bench = layer(39, 119, 375, 224)
   private fx = layer(OFFICE_W, OFFICE_H)
-  private sky = layer(232, 26, WINDOW_XS[0], WINDOW_Y)
+  private sky = layer(OWNER_WINDOW.x + OWNER_WINDOW.w - WINDOW_XS[0], 26, WINDOW_XS[0], WINDOW_Y)
   private dim = new Sprite(Texture.WHITE)
   private beams = new Graphics()
   private beamKey = -1
@@ -117,7 +122,8 @@ export class OfficeScene {
       autoDensity: false,
       preference: 'webgl',
     })
-    const sprites = await Promise.all(STAFF.map((s) => loadSprite(s.sprite)))
+    const [owner, ...sprites] = await Promise.all([loadSprite(ownerSprite), ...STAFF.map((s) => loadSprite(s.sprite))])
+    this.ownerImage = owner
 
     const bg = createPainted(OFFICE_W, OFFICE_H)
     paintBackground(bg.R)
@@ -156,15 +162,10 @@ export class OfficeScene {
       this.deskGlow[s.id] = glow
     })
 
-    const table = createPainted(34, 90, 378, 70)
-    paintMeetingTable(table.R)
-    const tableSprite = new Sprite(pixelTexture(table.canvas))
-    tableSprite.position.set(378, 70)
-    tableSprite.zIndex = 150
     const benchSprite = new Sprite(this.bench.texture)
-    benchSprite.position.set(378, 176)
-    benchSprite.zIndex = 203
-    this.world.addChild(tableSprite, benchSprite)
+    benchSprite.position.set(375, 224)
+    benchSprite.zIndex = 254
+    this.world.addChild(benchSprite)
 
     // 칸막이는 낮은 가림막이라, 그 뒤(위쪽)를 걷는 직원 앞에 그린다
     for (const [y, h] of PARTITION_SPANS) {
@@ -192,9 +193,15 @@ export class OfficeScene {
     }
     this.light.addChild(dim, this.beams)
     this.deskLamps = LAMPS.slice(0, 3).map((x) => glow(x, 96, 70, '#ffcf8a3a'))
-    this.warmGlows = [glow(26, 222, 34, '#ffcf8a48'), glow(394, 108, 78, '#ffcf8a44'), glow(130, 236, 90, '#ffcf8a36')]
+    this.warmGlows = [
+      glow(21, 236, 45, '#ffcf8a48'), glow(116, 294, 88, '#ffcf8a36'),
+      glow(394, 135, 78, '#ffcf8a44'), glow(254, 271, 60, '#ffcf8a36'),
+      glow(563, 287, 94, '#ffcf8a36'), glow(609, 230, 39, '#ffcf8a48'),
+      glow(OWNER_SEAT.x, OWNER_SEAT.y - 10, 60, '#ffcf8a36'),
+    ]
+    this.light.addChild(glow(OWNER_SEAT.x - 52, OWNER_SEAT.y - 15, 31, '#ffcf7a4a'))
     this.light.addChild(...this.deskLamps, ...this.warmGlows)
-    this.reviewGlow = glow(395, 228, 70, '#fff0b84a')
+    this.reviewGlow = glow(395, 285, 70, '#fff0b84a')
     this.boardGlow = glow(382, 24, 50, '#aded8426')
     this.light.addChild(this.reviewGlow, this.boardGlow)
     for (const s of STAFF) this.light.addChild(this.deskGlow[s.id])
@@ -249,13 +256,19 @@ export class OfficeScene {
     const lean = body ? Math.round((0.5 - body.x) * 70) : 0
     const reach = body ? Math.round(26 + (1 - body.up) * 34) : 30
     this.beams.clear()
-    for (const wx of WINDOW_XS) {
+    for (const wx of [...WINDOW_XS, OWNER_WINDOW.x]) {
+      const width = wx === OWNER_WINDOW.x ? OWNER_WINDOW.w : 44
       for (const [inset, alpha] of [[0, 0.5], [3, 1]] as const) {
         this.beams
-          .poly([wx + inset, 54, wx + 44 - inset, 54, wx + 44 - inset + lean, 54 + reach - inset, wx + inset + lean, 54 + reach - inset])
+          .poly([wx + inset, 54, wx + width - inset, 54, wx + width - inset + lean, 54 + reach - inset, wx + inset + lean, 54 + reach - inset])
           .fill({ color: d.beam, alpha: d.beamAlpha * alpha * 0.5 })
       }
     }
+  }
+
+  showOwner(action: OwnerAction | 'away'): void {
+    this.ownerAction = action === 'away' ? 'leave' : action
+    this.ownerStarted = action === 'away' ? -Infinity : this.t
   }
 
   private frame = (ticker: Ticker): void => {
@@ -268,6 +281,9 @@ export class OfficeScene {
     const fx = this.fx.painted
     fx.clear()
     paintAmbient(fx.R, t, this.clock)
+    paintOfficeDetails(fx.R, t)
+    const elapsed = this.reducedMotion ? Infinity : t - this.ownerStarted
+    paintOwner(fx, this.ownerImage, this.ownerAction, elapsed, t)
 
     let reviewing = false
     STAFF.forEach((s, i) => {

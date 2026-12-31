@@ -21,7 +21,7 @@
 | 열람 범위 | 누구나 | 다른 기기에서 로그인 없이 본다 |
 | 공개 내용 | 상태만. 작업 내용과 폴더 이름은 보내지 않는다 | 누구나 읽을 수 있기 때문 |
 | 보관 | 당일 기록만. 매일 지운다 | 이력 분석은 범위 밖이고, 공개 키로 과거 활동 시각을 읽지 못하게 한다 |
-| 메인 세션 | 실시간 모드에서는 표시하지 않고 직원 6명만 보인다 | 사용자 선택 |
+| 메인 세션 | 직원 6명의 근무일지와 분리한다. 기기에서 명시적으로 켰을 때 사장실에만 반영한다 | 사용자 선택 |
 | 첫 도구 | Codex, 다음 Claude Code | 사용자가 가장 많이 쓰는 도구다. 둘 다 훅이 서브에이전트 이름(`agent_type`)을 준다 |
 
 ## 동작
@@ -42,7 +42,21 @@
 | `project` | 회사 폴더면 `비공개 프로젝트`. 허용한 계정의 GitHub·GitLab 저장소면 `gh1_`·`gl1_` + 32자리 익명 ID. 원격 없는 개인 폴더면 `lo1_` + 32자리 익명 ID. 그 밖은 보내지 않는다 |
 | 시각 | 이벤트가 일어난 시각 |
 
-프롬프트, 폴더 경로, 파일 이름은 보내지 않는다. 메인 세션(역할 없음) 이벤트도 보내지 않는다.
+프롬프트, 폴더 경로, 파일 이름은 보내지 않는다. 기본 설정은 직원 이벤트만 전송한다. 선택 기능인 사장님 신호는 아래와 같다.
+
+### 사장님 신호
+
+기기에서 `node hooks/install-codex.mjs --owner`로 켜고 `--no-owner`로 끈다. 옵션 없이 갱신하면 선택을 유지한다. 직원용 설정과 같은 폴더 분류를 통과해야 하고 서브에이전트는 제외한다. 마지막 전송 결과는 기기 내 `last-owner.json`에만 남긴다.
+
+| Codex 훅 | 전송 상태 | 화면 |
+|---|---|---|
+| `UserPromptSubmit` | `working` | 자리가 비어 있으면 입장하고, 지시 후 노트북을 사용한다 |
+| `UserPromptSubmit`에서 Guide 명시 | `guide` | 책을 펼친다 |
+| `Stop` 또는 `Interrupt` | `done` | 짧은 동작을 마치고 약 2분간 커피를 마신 뒤 퇴장한다 |
+
+`role`은 `owner`, `project`는 항상 `null`이다. `session`은 프로젝트용 키와 세션·턴 ID로 만든 요청별 HMAC의 앞 32자리다. 원래 ID가 없으면 건너뛴다. 훅은 프롬프트 안에서 명시적 `$harness-guide`, `$codinglarva-studio:harness-guide`와 해당 스킬 링크만 로컬에서 확인한다. 본문과 프로젝트 식별자는 전송하지 않는다.
+
+[화면 동작 계산](../../src/data/owner.ts)은 같은 턴의 신호만 짝짓는다. 진행 중인 요청이 겹치면 가장 최근 요청을 우선한다. 종료가 유실되면 시작부터 최대 10분만 동작을 보여 준다. 이 시간은 실제 작업의 종료를 판정하지 않는다. 사장님 동작은 직원 집계와 근무일지에 들어가지 않는다. 공개 키는 당일 최근 15분의 익명 신호와 시각을 읽을 수 있다. 실제 행은 기존 일일 삭제 시점까지 보관한다.
 
 ### 훅과 상태
 
@@ -76,7 +90,7 @@
 
 - 네트워크가 끊기거나 Supabase 프로젝트가 멈춰도 훅은 에이전트 세션을 막거나 늦추지 않는다.
 - Supabase 무료 프로젝트는 7일간 DB 활동이 적으면 멈춘다. 멈추면 화면은 데모로 바뀌고 대시보드에서 직접 재개한다.
-- 역할을 부르지 않고 메인 세션이 직접 한 작업은 사옥에 나타나지 않는다.
+- 메인 세션은 직원 근무일지에 나타나지 않는다. 사장님 동작은 선택한 기기에서만 전송한다.
 
 ## 수집 서버 (슬라이스 2)
 
@@ -104,21 +118,31 @@ content-type: application/json
 
 - `session`: 16~64자 16진수. `project`: 글자·숫자·공백·`.`·`_`·`-`로 1~40자, 생략할 수 있다.
 
-올리기(Supabase CLI):
+### 사장님 신호 배포
 
+GitHub Pages는 `main`을 푸시하면 자동으로 바뀐다. Supabase 서버는 프로젝트 관리 계정으로 저장소 루트에서 한 번만 갱신한다. 수집 키는 교체하지 않는다.
+
+```powershell
+npx supabase login
+npx supabase link --project-ref wiyjolrsxeenmsutdbxl
+npx supabase db push --dry-run
 ```
-supabase link --project-ref <프로젝트 ID>
-supabase db push --remote
-supabase secrets set INGEST_KEY=<무작위 값> --remote
-supabase functions deploy ingest --remote
+
+기존 서버의 적용 대기 목록에 [사장님 신호 마이그레이션](../../supabase/migrations/20261231000000_owner_signals.sql)만 있는지 확인한다. 기존 `events` 생성 파일이 다시 보이면 먼저 프로젝트와 마이그레이션 이력을 대조한다. DB를 적용한 다음 수집 함수를 올린다. 기존 `config.toml`의 수집 키 검증 설정을 유지한다.
+
+```powershell
+npx supabase db push
+npx supabase functions deploy ingest --project-ref wiyjolrsxeenmsutdbxl --use-api
 ```
+
+서버 반영 후 기기별로 [사장님 동작 켜기](../../README.md#사장님-동작-켜기)를 따른다. 실제 대화 뒤 `node hooks/doctor.mjs --local`의 사장님 전송 결과가 201이면 수집 성공이다. 400이면 수집 함수의 버전과 입력 형식, 401이면 수집 키, 502이면 DB 반영 여부를 확인한다.
 
 ## Codex 훅 (슬라이스 4)
 
-- 훅 스크립트: [`hooks/report.mjs`](../../hooks/report.mjs). Node.js 기본 기능만 쓴다. 훅 입력에서 `agent_type`, `agent_id`, `session_id`, `cwd`, `hook_event_name`만 읽는다. 실패해도 출력 없이 0으로 끝난다.
-- 설치: [`hooks/install-codex.mjs`](../../hooks/install-codex.mjs). 스크립트를 `~/.config/larva-hq/report.mjs`로 복사하고, `~/.codex/hooks.json`에 네 훅을 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
+- 훅 스크립트: [`hooks/report.mjs`](../../hooks/report.mjs). Node.js 기본 기능만 쓴다. 직원 신호는 `agent_type`, `agent_id`, `session_id`, `cwd`, `hook_event_name`을 사용한다. 사장님 신호는 `turn_id`와 명시적 Guide 호출 여부도 확인한다. 실패해도 출력 없이 0으로 끝난다.
+- 설치: [`hooks/install-codex.mjs`](../../hooks/install-codex.mjs). 스크립트를 `~/.config/larva-hq/report.mjs`로 복사하고, `~/.codex/hooks.json`에 직원 훅 4개와 선택한 경우 사장님 훅 3개를 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
 - 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다. 한 번의 역할 호출은 시작할 때 정한 분류를 `state/<세션 해시>.project`에 적어 완료까지 쓰고 지운다(회사 폴더는 언제나 먼저). 설치하면 `doctor.mjs`도 설정 폴더에 복사된다.
-- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projectKey`(프로젝트용 키), `company`(회사 폴더), `accounts`(허용한 계정·그룹), `personal`(개인 폴더). 예전의 `projects`(폴더 → 별칭)는 읽지 않는다.
+- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projectKey`(프로젝트용 키), `company`(회사 폴더), `accounts`(허용한 계정·그룹), `personal`(개인 폴더), `owner`(사장님 훅 활성화). 예전의 `projects`(폴더 → 별칭)는 읽지 않는다.
 - 프로젝트 분류: [`hooks/project.mjs`](../../hooks/project.mjs). 수집 함수와 DB는 그대로다.
   1. 작업 폴더가 `company` 안이면 Git을 읽지 않고 `비공개 프로젝트`. 링크를 푼 경로와 풀지 않은 경로 중 하나라도 안이면 회사로 본다.
   2. 가장 가까운 `.git`의 설정 파일에서 `origin` 주소를 직접 읽는다(`git` 명령을 실행하지 않는다). 워크트리와 서브모듈은 `.git` 파일이 가리키는 곳을 따라간다. 읽지 못하거나, Git이 받지 않는 줄이 있거나, 실제 원격을 알 수 없으면(`include`, `url.*.insteadOf`, 워크트리 전용 설정 `config.worktree`의 원격) 보내지 않는다(`git-error`). 사용자 전체 설정(`~/.gitconfig`)은 읽지 않는다. `.git`이 회사 폴더 안의 저장소를 가리키는 워크트리도 회사로 본다. `origin` 없이 다른 원격만 있으면 보내지 않는다.

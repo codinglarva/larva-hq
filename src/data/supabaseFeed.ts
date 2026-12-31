@@ -39,16 +39,20 @@ export function supabaseFeed(): LiveFeed {
         if (fresh.length) on.events(fresh.map(toWire))
       }
       const load = async () => {
-        for (let from = 0; ; from += PAGE) {
+        // 조회 중 사장님 신호의 공개 시간이 지나도 다른 행을 건너뛰지 않는다.
+        let after = 0
+        for (;;) {
           const { data, error } = await sb
             .from('events')
             .select('id,at,session,role,status,project')
+            .gt('id', after)
             .order('id')
-            .range(from, from + PAGE - 1)
+            .limit(PAGE)
           if (closed) return
           if (error) return on.link('lost')
           push(data as EventRow[])
           if (data.length < PAGE) break
+          after = data[data.length - 1].id
         }
         on.link('open')
       }

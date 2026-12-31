@@ -97,21 +97,19 @@ export function paintBubble(R: Rect, a: Actor, status: Status, t: number, idx: n
   }
 }
 
-/** 생활감: 벽시계 바늘, 서버랙 LED, 커피 김. clock은 09:00부터 지난 분. */
+/** 생활감: 벽시계 바늘, 서버랙 LED. clock은 09:00부터 지난 분. */
 export function paintAmbient(R: Rect, t: number, clock: number): void {
   const m = 9 * 60 + clock
   const ha = (m / 720) * 2 * Math.PI
   const ma = ((m % 60) / 60) * 2 * Math.PI
-  for (let i = 1; i <= 4; i++) R(451 + Math.round(Math.sin(ma) * i), 19 - Math.round(Math.cos(ma) * i), 1, 1, '#16251D')
-  for (let i = 1; i <= 2; i++) R(451 + Math.round(Math.sin(ha) * i), 19 - Math.round(Math.cos(ha) * i), 1, 1, '#B3312F')
-  R(451, 19, 1, 1, '#16251D')
+  for (const [x, y] of [[451, 19], [613, 21]]) {
+    for (let i = 1; i <= 4; i++) R(x + Math.round(Math.sin(ma) * i), y - Math.round(Math.cos(ma) * i), 1, 1, '#16251D')
+    for (let i = 1; i <= 2; i++) R(x + Math.round(Math.sin(ha) * i), y - Math.round(Math.cos(ha) * i), 1, 1, '#B3312F')
+    R(x, y, 1, 1, '#16251D')
+  }
   for (let i = 0; i < 6; i++) {
     const k = ((t * (1.5 + (i % 3)) + i * 1.3) | 0) % 4
     R(322, 18 + i * 6, 1, 1, k ? '#ADED84' : '#2B4C39')
     R(324, 18 + i * 6, 1, 1, i === 4 && ((t * 2) | 0) % 2 ? '#F3D38C' : '#3F7353')
-  }
-  for (let i = 0; i < 2; i++) {
-    const k = (t * 0.5 + i * 0.5) % 1
-    if (k < 0.8) R(284 + i * 2 + (((k * 3) | 0) % 2), 194 - k * 7, 1, 2, k < 0.4 ? '#F1E6C8cc' : '#F1E6C866')
   }
 }

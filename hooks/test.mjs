@@ -61,9 +61,9 @@ function setup() {
 }
 
 /** 훅을 한 번 돌리고, 조용히 0으로 끝났는지 확인한다. */
-function raw(input, home) {
+function raw(input, home, script = REPORT) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [REPORT], { env: { ...process.env, LARVA_HQ_HOME: home } })
+    const child = spawn(process.execPath, [script], { env: { ...process.env, LARVA_HQ_HOME: home } })
     let out = ''
     child.stdout.on('data', (chunk) => (out += chunk))
     child.stderr.on('data', (chunk) => (out += chunk))
@@ -488,7 +488,7 @@ test('점검은 키 불일치, 훅 누락, 역할 파일 누락, 역할 이름 �
   const bad = async () => (await diagnose({ home, codex, cwd })).filter((one) => one.ok === false).map((one) => one.text)
   try {
     assert.equal((await bad()).length, 4)
-    for (const name of ['report.mjs', 'project.mjs']) fs.writeFileSync(path.join(home, name), '')
+    for (const name of ['report.mjs', 'project.mjs', 'events.mjs']) fs.writeFileSync(path.join(home, name), '')
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ url, key: 'wrong', projects: {} }))
     const found = await bad()
     assert.equal(found.length, 4)
@@ -534,4 +534,117 @@ test('점검은 키 불일치, 훅 누락, 역할 파일 누락, 역할 이름 �
     server.closeAllConnections()
     await new Promise((resolve) => server.close(resolve))
   }
+})
+
+test('사장님은 허용된 곳에서 턴별 익명 ID와 동작만 전송하고, 대화 원문이나 프로젝트 값을 남기지 않는다', async () => {
+  const { home, work, config, hook } = setup()
+  const dev = repo(temp(), 'https://password@github.com/allowed/hidden.git')
+  const personal = temp()
+  const turn = { agent_type: null, agent_id: null, session_id: 'private-session', turn_id: 'private-turn', prompt: 'private-message' }
+  const start = { ...turn, hook_event_name: 'UserPromptSubmit' }
+  const stop = { ...turn, hook_event_name: 'Stop', last_assistant_message: 'private-reply' }
+  const got = await withServer(async (url) => {
+    config(url, { owner: true, company: [work], accounts: ['github.com/allowed'], personal: [personal] })
+    await hook(start)
+    await hook(stop)
+    await hook({ ...start, turn_id: 'second', cwd: dev, prompt: '$harness-guide 고쳐줘' })
+    await hook({ ...stop, turn_id: 'second', cwd: dev, hook_event_name: 'Interrupt' })
+    await hook({ ...start, cwd: personal, turn_id: 'third', prompt: '같이 $codinglarva-studio:harness-guide' })
+    await hook({ ...start, turn_id: 'fourth', prompt: '[$codinglarva-studio:harness-guide](skill://plugins_test/harness-guide) 설명' })
+    await hook({ ...start, session_id: 'other', prompt: 'Guide, harness-guide, $harness-guidebook' })
+  })
+  assert.deepEqual(got.map((e) => e.body.status), ['working', 'done', 'guide', 'done', 'guide', 'guide', 'working'])
+  for (const { key, body } of got) {
+    assert.equal(key, 'k')
+    assert.deepEqual(body, { session: body.session, status: body.status, role: 'owner', project: null })
+    assert.match(body.session, /^[a-f0-9]{32}$/)
+  }
+  const ids = got.map((e) => e.body.session)
+  assert.equal(ids[0], ids[1])
+  assert.equal(ids[2], ids[3])
+  assert.equal(new Set(ids).size, 5)
+  assert.deepEqual(fs.readdirSync(home).sort(), ['config.json', 'last-owner.json'])
+  const note = JSON.parse(fs.readFileSync(path.join(home, 'last-owner.json'), 'utf8'))
+  assert.deepEqual(note, { at: note.at, event: 'UserPromptSubmit', status: 'working', result: 201 })
+  assert.doesNotMatch(JSON.stringify([note, got]), /private|secret|harness|hidden|github|password|passwd|비공개/i)
+})
+
+test('선택하지 않은 기기, 제외 폴더, 서브에이전트와 잘못된 사장님 입력은 전송하지 않는다', async () => {
+  const { home, work, config, hook } = setup()
+  const start = { hook_event_name: 'UserPromptSubmit', agent_type: null, agent_id: null, turn_id: 't', prompt: '$harness-guide' }
+  const got = await withServer(async (url) => {
+    for (const owner of [undefined, false, 'true']) {
+      config(url, { owner, company: [work] })
+      await hook(start)
+      await hook({ ...start, hook_event_name: 'Stop' })
+    }
+    config(url, { owner: true, company: [work], projectKey: '' })
+    await hook(start)
+    config(url, { owner: true, company: [work] })
+    for (const invalid of [{ turn_id: '' }, { session_id: null }, { agent_id: 'a' }, { agent_type: 'default' }, { prompt: 4 }, { prompt: '' }]) {
+      await hook({ ...start, ...invalid })
+    }
+    await hook({ ...start, hook_event_name: 'Stop', agent_id: 'a' })
+    await hook({ ...start, hook_event_name: 'Interrupt', agent_type: 'analyst' })
+    const cwd = repo(temp(), 'https://github.com/other/secret.git')
+    await hook({ ...start, cwd })
+    await hook({ ...start, cwd, hook_event_name: 'Stop' })
+  })
+  assert.deepEqual(got, [])
+  const skipped = JSON.parse(fs.readFileSync(path.join(home, 'last-owner.json'), 'utf8'))
+  assert.deepEqual(skipped, { at: skipped.at, event: 'Stop', reason: 'not-allowed' })
+})
+
+test('사장님 훅은 별도로 켜고 끄며 키, 직원 진단, 같은 그룹의 다른 훅을 보존한다', async () => {
+  const { diagnose } = await import('./doctor.mjs')
+  const { home, work, config, hook } = setup()
+  const codex = temp()
+  const env = { ...process.env, LARVA_HQ_HOME: home, CODEX_HOME: codex }
+  const run = (...args) => execFileSync(process.execPath, [fileURLToPath(new URL('install-codex.mjs', import.meta.url)), ...args], { env, input: '\n'.repeat(6), encoding: 'utf8' })
+  const hooksFile = path.join(codex, 'hooks.json')
+  const configFile = path.join(home, 'config.json')
+  const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+  const other = { type: 'command', command: `echo "${path.join(home, 'report.mjs')}"` }
+  const show = async () => (await diagnose({ home, codex, cwd: work, local: true })).map((item) => item.text).join('\n')
+  const got = await withServer(async (url) => {
+    config(url)
+    const original = read(configFile)
+    for (let i = 0; i < 2; i++) {
+      const output = run('--owner')
+      assert.doesNotMatch(output, /INGEST_KEY|회사 작업 폴더|프로젝트용 키/)
+      assert.deepEqual(read(configFile), { ...original, owner: true })
+    }
+    run()
+    assert.equal(read(configFile).owner, true)
+    const data = read(hooksFile)
+    assert.equal(Object.keys(data.hooks).length, 7)
+    for (const event of ['UserPromptSubmit', 'Stop', 'Interrupt']) {
+      assert.equal(data.hooks[event].length, 1)
+      assert.equal(data.hooks[event][0].hooks[0].async, true)
+    }
+    assert.equal(data.hooks.Interrupt[0].hooks[0].timeout, 3)
+    data.hooks.Stop[0].hooks.push(other)
+    fs.writeFileSync(hooksFile, JSON.stringify(data))
+    await hook({ hook_event_name: 'SubagentStart' })
+    const before = read(path.join(home, 'last.json'))
+    const input = JSON.stringify({ session_id: 's', turn_id: 't', cwd: work, hook_event_name: 'UserPromptSubmit', prompt: 'secret' })
+    await raw(input, home, path.join(home, 'report.mjs'))
+    assert.deepEqual(read(path.join(home, 'last.json')), before)
+    assert.match(await show(), /사장님 훅 3개 등록됨/)
+    assert.match(await show(), /사장님 전송: UserPromptSubmit working → 201/)
+    delete data.hooks.Interrupt
+    fs.writeFileSync(hooksFile, JSON.stringify(data))
+    assert.match(await show(), /사장님 훅 등록 누락: Interrupt/)
+    run('--no-owner')
+    run('--no-owner')
+    assert.deepEqual(read(configFile), { ...original, owner: false })
+    const after = read(hooksFile).hooks
+    assert.deepEqual(after.Stop, [{ hooks: [other] }])
+    assert.equal(after.UserPromptSubmit, undefined)
+    assert.equal(after.Interrupt, undefined)
+    assert.equal(Object.keys(after).length, 5)
+    assert.match(await show(), /사장님 훅 꺼짐/)
+    await raw(input, home)
+  })
+  assert.deepEqual(got.map((e) => e.body.role), ['implementer', 'owner'])
 })

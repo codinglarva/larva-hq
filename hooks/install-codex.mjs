@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Larva HQ 훅을 Codex 사용자 설정(~/.codex/hooks.json)에 등록한다. 여러 번 실행해도 된다.
 //
-// 사용: node hooks/install-codex.mjs
+// 사용: node hooks/install-codex.mjs [--owner | --no-owner]
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,11 +9,9 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { accountParts, fingerprint } from './project.mjs'
+import { OWNER_EVENTS, STAFF_EVENTS, reportsTo } from './events.mjs'
 
 const INGEST = 'https://wiyjolrsxeenmsutdbxl.supabase.co/functions/v1/ingest'
-// 역할은 스크립트가 거른다. 여기서 거르면 여섯 역할 밖의 이름으로 불린 것을 점검(doctor)이 알 수 없다.
-const EVENTS = ['SubagentStart', 'SubagentStop', 'PermissionRequest', 'PostToolUse']
-
 const home = () => process.env.LARVA_HQ_HOME || path.join(os.homedir(), '.config', 'larva-hq')
 const codex = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
 const save = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
@@ -21,7 +19,7 @@ const save = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2
 export function installScript() {
   fs.mkdirSync(home(), { recursive: true })
   // report.mjs와 doctor.mjs는 같은 폴더의 project.mjs를 불러 쓴다. doctor.mjs는 어느 폴더에서든 점검하려고 함께 둔다
-  for (const name of ['project.mjs', 'report.mjs', 'doctor.mjs']) fs.copyFileSync(fileURLToPath(new URL(name, import.meta.url)), path.join(home(), name))
+  for (const name of ['events.mjs', 'project.mjs', 'report.mjs', 'doctor.mjs']) fs.copyFileSync(fileURLToPath(new URL(name, import.meta.url)), path.join(home(), name))
   return path.join(home(), 'report.mjs')
 }
 
@@ -111,22 +109,27 @@ export const installPersonal = (ask, say = console.log) => addTo('personal', '�
 export const nodeCommand = (platform = process.platform) => (platform === 'win32' ? 'node' : `"${process.execPath}"`)
 
 /** 기존 훅은 그대로 두고 Larva HQ 훅만 넣거나 바꾼다. */
-export function register(script) {
+export function register(script, owner = false) {
   const file = path.join(codex(), 'hooks.json')
   const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
   data.hooks ??= {}
   const command = `${nodeCommand()} "${script}"`
   // 예전 Python 훅(report.py)도 함께 치운다
   const scripts = [script, path.join(home(), 'report.py')]
-  const ours = (hook) => scripts.some((one) => String(hook.command ?? '').endsWith(`"${one}"`))
-  for (const event of EVENTS) {
+  const ours = (hook) => scripts.some((one) => reportsTo(hook, one))
+  for (const event of [...STAFF_EVENTS, ...OWNER_EVENTS]) {
     const groups = []
     for (const old of data.hooks[event] ?? []) {
       const rest = (old.hooks ?? []).filter((hook) => !ours(hook))
       if (rest.length === (old.hooks ?? []).length) groups.push(old)
       else if (rest.length) groups.push({ ...old, hooks: rest })
     }
-    data.hooks[event] = [...groups, { hooks: [{ type: 'command', command, async: true, timeout: 5 }] }]
+    if (STAFF_EVENTS.includes(event) || owner) {
+      // Codex의 Interrupt 명령은 최대 3초까지 허용된다.
+      groups.push({ hooks: [{ type: 'command', command, async: true, timeout: event === 'Interrupt' ? 3 : 5 }] })
+    }
+    if (groups.length) data.hooks[event] = groups
+    else delete data.hooks[event]
   }
   fs.mkdirSync(codex(), { recursive: true })
   save(file, data)
@@ -152,20 +155,45 @@ function reader() {
 }
 
 async function main() {
+  const options = process.argv.slice(2)
+  if (options.length > 1 || options.some((o) => o !== '--owner' && o !== '--no-owner')) {
+    throw new Error('사용법: node hooks/install-codex.mjs [--owner | --no-owner]')
+  }
+  const config = path.join(home(), 'config.json')
+  const existing = fs.existsSync(config)
+  if (!existing && options[0] === '--no-owner') {
+    console.log('사장님 훅이 설치되어 있지 않습니다.')
+    return
+  }
   const script = installScript()
-  const { ask, close } = reader()
-  const [config, change] = await installConfig((prompt) => ask(prompt, true))
-  const hooks = register(script)
   console.log(`훅 스크립트: ${script}`)
-  console.log(`설정 파일: ${config} (${change})`)
-  console.log(`Codex 훅 등록: ${hooks}`)
-  const [print, made] = await installProjectKey((prompt) => ask(prompt, true))
-  console.log(`프로젝트용 키: ${made} (지문 ${print}). 다른 기기에는 ${config}의 projectKey 값을 그대로 넣으세요.`)
-  await installCompany(ask)
-  await installAccounts(ask)
-  await installPersonal(ask)
-  close()
+  if (!existing || !options.length) {
+    const { ask, close } = reader()
+    try {
+      const [, change] = await installConfig((prompt) => ask(prompt, true))
+      console.log(`설정 파일: ${config} (${change})`)
+      const [print, made] = await installProjectKey((prompt) => ask(prompt, true))
+      console.log(`프로젝트용 키: ${made} (지문 ${print}). 다른 기기에는 ${config}의 projectKey 값을 그대로 넣으세요.`)
+      await installCompany(ask)
+      await installAccounts(ask)
+      await installPersonal(ask)
+    } finally {
+      close()
+    }
+  }
   const data = JSON.parse(fs.readFileSync(config, 'utf8'))
+  if (options.length) {
+    data.owner = options[0] === '--owner'
+    if (data.owner && (!data.key || !data.url || !data.projectKey)) {
+      throw new Error('수집 설정이나 프로젝트용 키가 없습니다. 먼저 node hooks/install-codex.mjs 를 실행하세요.')
+    }
+    save(config, data)
+  }
+  const hooks = register(script, data.owner === true)
+  console.log(`Codex 훅 등록: ${hooks}`)
+  console.log(data.owner === true
+    ? '사장님 훅 켜짐. 허용된 폴더에서 대화 시작·Guide·종료 시각과 턴별 익명 ID가 공개됩니다. 대화 내용과 프로젝트 정보는 보내지 않습니다.'
+    : '사장님 훅 꺼짐. 켜려면 node hooks/install-codex.mjs --owner 를 실행하세요.')
   const count = (field) => (Array.isArray(data[field]) ? data[field].length : 0)
   console.log(`회사 폴더 ${count('company')}개, 계정 ${count('accounts')}개, 개인 폴더 ${count('personal')}개. 어디에도 해당하지 않는 폴더의 작업은 보내지 않습니다.`)
   if (data.projects && Object.keys(data.projects).length) console.log('예전에 적은 폴더별 별칭(projects)은 더 쓰지 않습니다. 이름은 src/data/projectNames.ts에 적습니다.')

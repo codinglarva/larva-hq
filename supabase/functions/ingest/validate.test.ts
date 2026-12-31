@@ -10,6 +10,19 @@ describe('수집 기록 검사', () => {
     expect(checkEvent({ ...good, project: '비공개 프로젝트' }).ok).toBe(true)
   })
 
+  it('사장님은 프로젝트 없이 익명 턴과 허용한 상태만 받는다', () => {
+    const owner = { role: 'owner', session: 'f'.repeat(32), project: null, status: 'working' }
+    for (const status of ['working', 'guide', 'done']) {
+      const event = { ...owner, status }
+      expect(checkEvent(event)).toEqual({ ok: true, event })
+    }
+    for (const patch of [
+      { status: 'review' }, { status: ['working'] }, { project: 'priv' }, { project: undefined },
+      { session: 'b'.repeat(16) }, { session: 'g'.repeat(32) }, { prompt: 'sensitive' }, { turn_id: 'raw' },
+    ]) expect(checkEvent({ ...owner, ...patch }).ok).toBe(false)
+    expect(bad({ status: 'guide' })).toBe(false)
+  })
+
   it('프로젝트가 없으면 null로 넣는다', () => {
     const { project: _p, ...rest } = good
     expect(checkEvent(rest)).toEqual({ ok: true, event: { ...rest, project: null } })

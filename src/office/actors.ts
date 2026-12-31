@@ -1,4 +1,4 @@
-import { AISLE_X, DOOR_Y, LANES, PARTITION_X, SPOTS, type Spot } from '../assets/layout'
+import { DOOR_Y, SPOTS, type Spot } from '../assets/layout'
 import type { RoleId } from '../assets/staff'
 import type { Place } from '../domain/types'
 
@@ -24,30 +24,15 @@ export function createActor(id: RoleId, place: Place = 'lounge'): Actor {
   return { x: p.x, y: p.y, dir: p.dir, place, path: [], moving: false }
 }
 
-/**
- * (ax, ay)에서 통로를 따라 자리 to까지 가는 경유점.
- * 책상을 가로지르지 않도록 세로 통로를 고르고, 칸막이는 트인 곳(DOOR_Y)으로만 지난다.
- */
-function legs(ax: number, ay: number, to: Spot): Point[] {
-  const end = [to.exit, { x: to.x, y: to.y }]
-  const fromLeft = ax < PARTITION_X
-  const toLeft = to.exit.x < PARTITION_X
-  if (!fromLeft) {
-    const door = { x: ax, y: DOOR_Y }
-    if (!toLeft) return ay === to.exit.y ? end : [door, { x: to.exit.x, y: DOOR_Y }, ...end]
-    return [door, { x: AISLE_X, y: DOOR_Y }, ...legs(AISLE_X, DOOR_Y, to)]
-  }
-  if (!toLeft) return [...lane(ay, AISLE_X, DOOR_Y), { x: to.exit.x, y: DOOR_Y }, ...end]
-  if (ay === to.exit.y) return end
-  // 아래쪽 통로 안에서는 세로 통로를 거치지 않고 바로 꺾는다
-  if (ay >= 178 && to.exit.y >= 178) return [{ x: to.exit.x, y: ay }, ...end]
-  const cost = (v: number) => Math.abs(ax - v) + Math.abs(to.exit.x - v)
-  return [...lane(ay, LANES.reduce((best, v) => (cost(v) < cost(best) ? v : best)), to.exit.y), ...end]
-}
-
-/** 세로 통로 x로 옮겨 가 y 높이까지 걷는다 */
-function lane(ay: number, x: number, y: number): Point[] {
-  return [{ x, y: ay }, { x, y }]
+/** 이동 도중 지시가 바뀌어도 새 길을 직선으로 뚫지 않고 기존 통로를 타고 나온다. */
+function toAisle(a: Actor, from: Spot): Point[] {
+  if (!a.moving) return from.exit
+  if (a.y === DOOR_Y) return []
+  const aisle = a.path.findIndex((p) => p.y === DOOR_Y)
+  // 나가는 중이면 다음 통로까지만 원래 경로를 유지한다.
+  if (aisle >= 0) return a.path.slice(0, aisle + 1)
+  // 들어가는 중이면 지나온 경유점들을 되짚는다. path의 마지막 한 점은 자리다.
+  return from.exit.slice(a.path.length - 1)
 }
 
 /** 가야 할 자리가 바뀌면 경로를 새로 잡는다. instant면 걷지 않고 바로 옮긴다. */
@@ -59,7 +44,7 @@ export function retarget(id: RoleId, a: Actor, want: Place, instant: boolean): v
     return
   }
   const from = SPOTS[id][a.place]
-  a.path = a.moving ? legs(a.x, a.y, to) : [from.exit, ...legs(from.exit.x, from.exit.y, to)]
+  a.path = [...toAisle(a, from), ...to.exit.slice().reverse(), { x: to.x, y: to.y }]
   a.moving = true
   a.place = want
 }

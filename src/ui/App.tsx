@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import logo from '../assets/logo.svg'
 import type { RoleId } from '../assets/staff'
 import { DONE_LINGER } from '../data/live'
+import type { LiveOwner } from '../data/owner'
 import { mockFeed } from '../data/mockFeed'
 import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
 import { supabaseFeed } from '../data/supabaseFeed'
@@ -23,7 +24,7 @@ function readQuery(end: number) {
   return { start: Number.isFinite(t) ? Math.min(Math.max(t, 0), end) : 0, paused: q.has('pause') }
 }
 
-/* 옆 패널은 1320px부터 사옥과 나란히 놓인다. 사옥 2배(960px)와 패널(320px)이 함께 들어가는 폭이다. */
+/* 옆 패널은 1320px부터 사옥과 나란히 놓인다. */
 type View = 'office' | 'projects' | 'log'
 const VIEWS: { id: View; label: string }[] = [
   { id: 'office', label: '사옥' },
@@ -67,11 +68,11 @@ function LiveApp({ feed, fallback }: { feed: LiveFeed; fallback: boolean }) {
     if (live.link === 'open') setOpened(true)
   }, [live.link])
   if (fallback && !opened && live.link === 'lost') return <DemoApp />
-  return <Shell source={live.source} play={live.play} link={live.link} />
+  return <Shell source={live.source} play={live.play} link={live.link} owner={live.owner} />
 }
 
 /** link가 있으면 실시간 화면이다 */
-function Shell({ source, play, link }: { source: OfficeSource; play: Playback; link?: Link }) {
+function Shell({ source, play, link, owner }: { source: OfficeSource; play: Playback; link?: Link; owner?: LiveOwner }) {
   const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
   const stats = useMemo(() => headerStats(snap), [snap])
@@ -154,6 +155,7 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
       <div className={`relative min-h-0 flex-1 ${view === 'office' ? 'flex' : 'hidden'}`}>
         <OfficeView
           snap={snap}
+          owner={owner}
           now={play.now}
           jump={play.jump}
           speed={play.speed}
@@ -162,7 +164,7 @@ function Shell({ source, play, link }: { source: OfficeSource; play: Playback; l
           selected={selected}
           onSelect={select}
         />
-        {link && source.events.length === 0 && (
+        {link && source.events.length === 0 && (owner?.state === 'away' || link !== 'open') && (
           <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line2 bg-bg px-3 py-1.5 text-[13px] text-sub">
             {link === 'open' ? '오늘 기록이 아직 없습니다' : link === 'lost' ? '연결이 끊겨 기록을 받지 못하고 있습니다' : '기록을 불러오는 중입니다'}
           </p>
