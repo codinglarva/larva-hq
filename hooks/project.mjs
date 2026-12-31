@@ -32,7 +32,7 @@ const real = (full) => {
   }
 }
 const split = (full) => fold(full).split(path.sep).filter(Boolean)
-const inside = (here, root) => root.length > 0 && root.every((part, i) => part === here[i])
+const inside = (here, root) => root.every((part, i) => part === here[i])
 
 /** 적힌 그대로의 경로와 심볼릭 링크를 따라간 경로 둘 다. 링크로 들어가든 링크로 나오든 폴더 규칙에 걸리게 한다. */
 const both = (folder) => {
@@ -81,22 +81,25 @@ export function accountParts(line) {
  * origin 없이 다른 원격만 있으면 'other', 설정 파일로 볼 수 없거나 다른 파일을 끌어와 알 수 없으면 undefined.
  */
 function originOf(text) {
-  let [section, heads, remotes, includes] = [false, 0, 0, 0]
+  let [section, heads, remotes, includes, found] = [false, 0, 0, 0, null]
   for (const line of text.split(/\r?\n/)) {
     const head = /^\s*\[\s*([^\s\]"]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/.exec(line)
     if (head) {
+      // 옛 표기 [remote.origin]도 받는다
       const name = head[1].toLowerCase()
       heads += 1
-      if (name === 'remote') remotes += 1
+      if (name === 'remote' || name.startsWith('remote.')) remotes += 1
       if (name === 'include' || name === 'includeif') includes += 1
-      section = name === 'remote' && head[2] === 'origin'
+      section = (name === 'remote' && head[2] === 'origin') || (name === 'remote.origin' && head[2] === undefined)
       continue
     }
-    const url = section && /^\s*url\s*=\s*(.*?)\s*$/i.exec(line)
-    if (url) return url[1].replace(/^"(.*)"$/, '$1')
+    // 따옴표 밖의 #과 ; 뒤는 주석이다
+    const url = section && found === null && /^\s*url\s*=\s*(?:"([^"]*)"|([^#;]*))/i.exec(line)
+    if (url) found = (url[1] ?? url[2]).trim()
   }
+  // 끌어온 파일이 origin을 바꿀 수 있어, include가 있으면 적힌 origin도 믿지 않는다
   if (!heads || includes) return undefined
-  return remotes ? 'other' : null
+  return found ?? (remotes ? 'other' : null)
 }
 
 /**

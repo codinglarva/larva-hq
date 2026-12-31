@@ -69,7 +69,7 @@ async function addTo(field, prompt, parse, same, ask, say) {
       continue
     }
     const data = JSON.parse(fs.readFileSync(file, 'utf8'))
-    const list = Array.isArray(data[field]) ? data[field] : []
+    const list = [data[field]].flat().filter((one) => typeof one === 'string' && one)
     if (list.some((one) => same(one, value))) {
       say(`이미 있습니다: ${value}`)
       continue

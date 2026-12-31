@@ -119,6 +119,8 @@ test('회사 폴더는 Git을 읽지 않고 비공개 프로젝트 하나로 보
   assert.deepEqual(classify(path.join(root, 'fork-side'), config), hidden)
   // 설정을 손으로 고쳐 목록 대신 글자 하나로 적어도 규칙이 꺼지지 않는다
   assert.deepEqual(classify(fork, { ...config, company }), hidden)
+  // 파일 시스템 맨 위를 회사 폴더로 적으면 모든 폴더가 회사다
+  assert.deepEqual(classify(path.join(root, 'work2'), { ...config, company: [path.parse(root).root] }), hidden)
   // 프로젝트용 키가 없어도 회사 폴더의 활동은 보낸다
   assert.deepEqual(classify(company, { company: [company] }), hidden)
 
@@ -150,6 +152,17 @@ test('같은 원격 저장소는 주소 형태, 폴더, 브랜치, 워크트리,
   const ids = forms.map((origin, i) => id(path.join(repo(path.join(root, `pc${i}`, 'any-name'), origin), 'src', 'deep')))
   assert.match(ids[0], /^gh1_[0-9a-f]{32}$/)
   assert.equal(new Set(ids).size, 1)
+
+  // 주소 뒤의 주석과 옛 표기 [remote.origin]도 같은 저장소로 읽는다
+  const written = ['[remote "origin"]\n\turl = git@github.com:codinglarva/my-harness.git # 주석\n', '[remote.origin]\n\turl = "https://github.com/codinglarva/my-harness.git" ; 주석\n'].map((text, i) => {
+    const dir = repo(path.join(root, `written${i}`))
+    fs.appendFileSync(path.join(dir, '.git', 'config'), text)
+    return id(dir)
+  })
+  assert.deepEqual(written, [ids[0], ids[0]])
+  // 다른 파일을 끌어오는 설정은 적힌 origin이 있어도 믿지 않는다
+  fs.appendFileSync(path.join(repo(path.join(root, 'included'), forms[0]), '.git', 'config'), '[include]\n\tpath = ../other\n')
+  assert.equal(classify(path.join(root, 'included'), config).reason, 'git-error')
 
   // 브랜치를 바꾸거나 워크트리에서 작업해도 같다
   const main = path.join(root, 'pc0', 'any-name')
@@ -334,6 +347,11 @@ test('설치는 다른 훅을 남기고, 다시 실행하면 키만 바꾼다', 
   assert.equal(await installAccounts(feed('codinglarva', 'bitbucket.org/me', 'https://GitHub.com/CodingLarva/', 'github.com/codinglarva', 'gitlab.com/group/sub'), say), 2)
   assert.equal(await installPersonal(feed(root), say), 1)
   assert.equal(await installPersonal(feed()), 0)
+  // 손으로 글자 하나만 적어 둔 규칙에 더해도 원래 것이 남는다
+  fs.writeFileSync(config, JSON.stringify({ ...read(config), personal: root }))
+  assert.equal(await installPersonal(feed(work)), 1)
+  assert.deepEqual(read(config).personal, [root, work])
+  fs.writeFileSync(config, JSON.stringify({ ...read(config), personal: [root] }))
   assert.deepEqual(read(config), { ...saved, key: 'rotated-again', projectKey: 'from-other-device', company: [work], accounts: ['github.com/codinglarva', 'gitlab.com/group/sub'], personal: [root] })
   assert.equal(said.filter((line) => !line.startsWith('더함')).length, 5)
 
