@@ -39,7 +39,7 @@
 | `session` | "부모 세션 ID + 에이전트 ID"의 해시. 같은 역할을 동시에 여러 번 불러도 따로 센다 |
 | `role` | `analyst`, `architect`, `designer`, `implementer`, `verifier`, `reviewer` 중 하나 |
 | `status` | `working`, `review`, `waiting`, `done`, `idle`, `error` 중 하나 |
-| `project` | 로컬 설정 파일의 "폴더 → 별칭" 표에서 찾은 별칭. 표에 없으면 `비공개 프로젝트` |
+| `project` | 회사 폴더면 `비공개 프로젝트`. 허용한 계정의 GitHub·GitLab 저장소면 `gh1_`·`gl1_` + 32자리 익명 ID. 원격 없는 개인 폴더면 `lo1_` + 32자리 익명 ID. 그 밖은 보내지 않는다 |
 | 시각 | 이벤트가 일어난 시각 |
 
 프롬프트, 폴더 경로, 파일 이름은 보내지 않는다. 메인 세션(역할 없음) 이벤트도 보내지 않는다.
@@ -117,8 +117,15 @@ supabase functions deploy ingest --remote
 
 - 훅 스크립트: [`hooks/report.mjs`](../../hooks/report.mjs). Node.js 기본 기능만 쓴다. 훅 입력에서 `agent_type`, `agent_id`, `session_id`, `cwd`, `hook_event_name`만 읽는다. 실패해도 출력 없이 0으로 끝난다.
 - 설치: [`hooks/install-codex.mjs`](../../hooks/install-codex.mjs). 스크립트를 `~/.config/larva-hq/report.mjs`로 복사하고, `~/.codex/hooks.json`에 네 훅을 백그라운드(`async`)로 등록한다. 기존 훅은 건드리지 않는다.
-- 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다.
-- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projects`(폴더 → 공개 별칭). 가장 깊이 일치하는 폴더의 별칭을 쓴다.
+- 점검: [`hooks/doctor.mjs`](../../hooks/doctor.mjs). 설정 파일, 수집 키 일치, 훅 등록, 역할 파일, 마지막으로 받은 역할 이름과 전송 결과를 확인한다. 키는 빈 본문을 보내 확인하므로(맞으면 400, 틀리면 401) 기록이 남지 않는다. 훅은 점검용으로 마지막 훅 이름, 역할 이름, 전송 결과를 `~/.config/larva-hq/last.json`에만 적고 밖으로 보내지 않는다. 한 번의 역할 호출은 시작할 때 정한 분류를 `state/<세션 해시>.project`에 적어 완료까지 쓰고 지운다(회사 폴더는 언제나 먼저). 설치하면 `doctor.mjs`도 설정 폴더에 복사된다.
+- 설정: `~/.config/larva-hq/config.json`(권한 600). `url`, `key`(수집 키), `projectKey`(프로젝트용 키), `company`(회사 폴더), `accounts`(허용한 계정·그룹), `personal`(개인 폴더). 예전의 `projects`(폴더 → 별칭)는 읽지 않는다.
+- 프로젝트 분류: [`hooks/project.mjs`](../../hooks/project.mjs). 수집 함수와 DB는 그대로다.
+  1. 작업 폴더가 `company` 안이면 Git을 읽지 않고 `비공개 프로젝트`. 링크를 푼 경로와 풀지 않은 경로 중 하나라도 안이면 회사로 본다.
+  2. 가장 가까운 `.git`의 설정 파일에서 `origin` 주소를 직접 읽는다(`git` 명령을 실행하지 않는다). 워크트리와 서브모듈은 `.git` 파일이 가리키는 곳을 따라간다. 읽지 못하거나, Git이 받지 않는 줄이 있거나, 실제 원격을 알 수 없으면(`include`, `url.*.insteadOf`, 워크트리 전용 설정 `config.worktree`의 원격) 보내지 않는다(`git-error`). 사용자 전체 설정(`~/.gitconfig`)은 읽지 않는다. `.git`이 회사 폴더 안의 저장소를 가리키는 워크트리도 회사로 본다. `origin` 없이 다른 원격만 있으면 보내지 않는다.
+  3. 주소를 `호스트/소유자…/저장소`로 정리한다. 소문자로 통일하고 인증 정보, 포트, 끝의 `.git`과 `/`를 뗀다. `github.com`, `gitlab.com`(과 두 서비스의 443 SSH 호스트)만 받는다. `accounts`의 항목과 경로 단위로 앞부분이 같아야 하며, 아니면 보내지 않는다.
+  4. ID는 `HMAC-SHA-256(projectKey, 정리한 주소)`의 앞 32자리에 `gh1_`·`gl1_`을 붙인다.
+  5. 원격이 하나도 없으면 `personal` 안일 때만 `lo1_` ID를 만든다. 대상은 저장소 폴더, 저장소가 없으면 `personal` 바로 아래 폴더의 실제 경로다.
+- 표시 이름: [`src/data/projectNames.ts`](../../src/data/projectNames.ts)에 있으면 그 이름, 없으면 `GitHub A7F2`·`GitLab C920`·`로컬 A7F2`. 앞 네 자리가 겹치면 자릿수를 늘린다. `비공개 프로젝트`와 예전 별칭 기록은 그대로 보인다.
 
 | Codex 훅 | 보내는 상태 |
 |---|---|
@@ -138,7 +145,7 @@ supabase functions deploy ingest --remote
 | 1 | 화면의 실시간 소스: 구독할 수 있는 소스 계약, 초 단위 시계, 빈 사옥, 끊김 표시 | 모의 이벤트를 흘리면 3초 안에 직원의 상태 표시가 바뀌고 이동을 시작한다. 끊으면 끊김 표시가 뜬다. 주소 옵션으로 데모와 실시간을 바꾼다. 기존 테스트가 통과한다 |
 | 2 | Supabase 테이블, 권한, `ingest` 함수, 일일 삭제 | 수집 키가 없거나 틀린 POST는 401. 공개 키로 넣기·고치기·지우기는 거부. `/`나 `\`가 든 값과 허용 목록 밖 역할·상태는 거부. 올바른 POST는 Realtime으로 도착한다 |
 | 3 | Pages 화면을 Supabase에 연결 | 휴대폰에서 Pages 주소를 열면 PC에서 보낸 이벤트가 3초 안에 상태 표시에 반영된다. 늦게 연 기기에도 오늘 기록과 현재 상태가 나온다 |
-| 4 | Codex 훅과 설치 스크립트 | 실제 세션에서 `implementer`를 부르면 개발 선임이 일한다. 서브에이전트의 권한 요청에 벨이 뜬다. `events`의 모든 열에 `/`, `\`가 없고 `project`는 별칭표의 값이거나 `비공개 프로젝트`다. 네트워크를 끊어도 세션이 막히지 않는다 |
+| 4 | Codex 훅과 설치 스크립트 | 실제 세션에서 `implementer`를 부르면 개발 선임이 일한다. 서브에이전트의 권한 요청에 벨이 뜬다. `events`의 모든 열에 `/`, `\`가 없고 `project`는 익명 ID이거나 `비공개 프로젝트`다. 네트워크를 끊어도 세션이 막히지 않는다 |
 | 5 | Claude Code 훅 | 4와 같은 장면이 Claude Code 세션에서 재현된다 |
 
 ## 관련 코드

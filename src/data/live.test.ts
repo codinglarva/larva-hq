@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { snapshot } from '../domain/derive'
-import { DONE_LINGER, dayBase, fromWire, projectsOf, todayEvents } from './live'
+import { DONE_LINGER, dayBase, fromWire, projectLabels, projectsOf, todayEvents } from './live'
 
 const base = dayBase(new Date(2026, 11, 28, 14, 0).getTime())
 const at = (min: number) => base + min * 60000
@@ -41,6 +41,32 @@ describe('실시간 기록 변환', () => {
   it('기록에 나온 별칭으로 프로젝트 목록을 만든다', () => {
     const list = todayEvents([w(1, 'a', 'analyst', 'working', 'larva-hq'), w(2, 'b', 'verifier', 'review', 'larva-hq'), w(3, 'c', 'verifier', 'review')], base)
     expect(projectsOf(list)).toEqual([{ id: 'larva-hq', name: 'larva-hq', desc: '' }])
+  })
+})
+
+describe('프로젝트 표시 이름', () => {
+  const a = 'gh1_a7f2c891e302bf45d86c2ea4179eb321'
+  const b = 'gl1_c920c891e302bf45d86c2ea4179eb321'
+  const c = 'lo1_a7f2000000000000000000000000beef'
+
+  it('익명 ID는 종류와 앞 네 자리로, 그 밖의 값은 그대로 보인다', () => {
+    const labels = projectLabels([a, b, c, '비공개 프로젝트', 'larva-hq'], {})
+    expect([...labels.values()]).toEqual(['GitHub A7F2', 'GitLab C920', '로컬 A7F2', '비공개 프로젝트', 'larva-hq'])
+  })
+
+  it('이름표에 있으면 그 이름을 쓰고, 회사 프로젝트에는 이름표를 적용하지 않는다', () => {
+    const labels = projectLabels([a, b, '비공개 프로젝트'], { [a]: 'my-harness', '비공개 프로젝트': '회사 이름' })
+    expect([...labels.values()]).toEqual(['my-harness', 'GitLab C920', '비공개 프로젝트'])
+  })
+
+  it('같은 종류에서 앞자리가 겹치면 달라질 때까지 늘린다', () => {
+    const twin = 'gh1_a7f2c8ffe302bf45d86c2ea4179eb321'
+    expect([...projectLabels([a, twin], {}).values()]).toEqual(['GitHub A7F2C891', 'GitHub A7F2C8FF'])
+  })
+
+  it('프로젝트 목록은 ID와 이름을 따로 가진다', () => {
+    const list = todayEvents([w(1, 'a', 'analyst', 'working', a)], base)
+    expect(projectsOf(list)).toEqual([{ id: a, name: 'GitHub A7F2', desc: '' }])
   })
 })
 

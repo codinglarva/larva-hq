@@ -1,6 +1,7 @@
 import { ROLE_IDS, type RoleId } from '../assets/staff'
 import { STATUS_META } from '../assets/palette'
 import type { Project, SessionEvent, Stage, Status } from '../domain/types'
+import { PROJECT_NAMES } from './projectNames'
 import type { WireEvent } from './source'
 
 /** 완료한 직원이 책상에 남아 있는 시간(분) */
@@ -57,8 +58,32 @@ export function todayEvents(wire: WireEvent[], base: number): SessionEvent[] {
     .sort((a, b) => a.t - b.t)
 }
 
-/** 기록에 나온 프로젝트 별칭으로 프로젝트 목록을 만든다 */
+/** 훅이 만든 익명 프로젝트 ID. 앞 두 글자는 종류, 숫자는 ID 규칙의 버전이다. */
+const ANON = /^(gh|gl|lo)\d+_([0-9a-f]{32})$/
+const KIND = { gh: 'GitHub', gl: 'GitLab', lo: '로컬' }
+
+/**
+ * 프로젝트 ID마다 보일 이름. 이름표에 있으면 그 이름, 익명 ID면 "GitHub A7F2"처럼 종류와 앞 네 자리.
+ * 같은 종류에서 앞자리가 겹치면 서로 달라질 때까지 자릿수를 늘린다. 그 밖의 값(예전 별칭, "비공개 프로젝트")은 그대로 쓴다.
+ */
+export function projectLabels(ids: string[], names: Record<string, string> = PROJECT_NAMES): Map<string, string> {
+  const anon = ids.flatMap((id) => {
+    const found = ANON.exec(id)
+    return found && !names[id] ? [{ id, kind: KIND[found[1] as keyof typeof KIND], hex: found[2].toUpperCase() }] : []
+  })
+  const short = (one: (typeof anon)[number], size: number) => `${one.kind} ${one.hex.slice(0, size)}`
+  const labels = new Map(ids.map((id) => [id, ANON.test(id) ? (names[id] ?? id) : id]))
+  for (const one of anon) {
+    let size = 4
+    while (size < 32 && anon.some((other) => other.id !== one.id && short(other, size) === short(one, size))) size += 2
+    labels.set(one.id, short(one, size))
+  }
+  return labels
+}
+
+/** 기록에 나온 프로젝트 값으로 프로젝트 목록을 만든다 */
 export function projectsOf(events: SessionEvent[]): Project[] {
   const ids = [...new Set(events.map((e) => e.project).filter((p): p is string => !!p))]
-  return ids.map((id) => ({ id, name: id, desc: '' }))
+  const labels = projectLabels(ids)
+  return ids.map((id) => ({ id, name: labels.get(id) ?? id, desc: '' }))
 }
