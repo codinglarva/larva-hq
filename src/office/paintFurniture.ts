@@ -1,6 +1,7 @@
 import type { RoleId, Staff } from '../assets/staff'
 import type { Status } from '../domain/types'
 import { paintDeskProp } from './deskProps'
+import { paintWorkScreen } from './deskWork'
 import type { Rect } from './painter'
 
 type BoardPainter = (R: Rect, x: number, y: number) => void
@@ -54,7 +55,7 @@ export function paintDesk(R: Rect, s: Staff, x: number, y: number, status: Statu
   const on=!away&&status!=='unknown'&&status!=='idle';
   const sx=mx+1,sy=my+1,sw=14,sh=11;
   if(!on){R(sx,sy,sw,sh,'#111d17');if(status==='unknown')R(sx+6,sy+5,2,1,'#3b4a42');else if(away&&status!=='idle'){R(sx,sy,sw,sh,'#15261d');R(sx+2+((t*2|0)%9),sy+5,2,1,'#3F7353')}}
-  else if(status==='working'){R(sx,sy,sw,sh,'#12301f');const k=(t*5)|0;for(let i=0;i<5;i++){const w=3+((i*5+((k/ (i+2))|0)*3)%9);R(sx+1+(i%2),sy+1+i*2,w,1,i==4?'#F4FFE8':'#ADED84')}if(k%2)R(sx+2+((k*3)%10),sy+9,1,1,'#F4FFE8')}
+  else if (status === 'working') paintWorkScreen(R, sx, sy, s.id, t)
   else if(status==='review'){R(sx,sy,sw,sh,'#1c3442');for(let i=0;i<4;i++)R(sx+2,sy+2+i*2,6+(i*3)%5,1,'#9BDCF6')}
   else if(status==='done'){R(sx,sy,sw,sh,'#3a3317');const c='#F3D38C';R(sx+3,sy+5,1,1,c);R(sx+4,sy+6,1,1,c);R(sx+5,sy+7,1,1,c);R(sx+6,sy+6,1,1,c);R(sx+7,sy+5,1,1,c);R(sx+8,sy+4,1,1,c);R(sx+9,sy+3,1,1,c)}
   else if(status==='waiting'){R(sx,sy,sw,sh,'#3d2a10');R(sx+2,sy+3,8,1,'#FFB86B');R(sx+2,sy+6,5,1,'#FFB86B');if((t*2|0)%2)R(sx+8,sy+6,2,1,'#FFF1D6')}

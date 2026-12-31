@@ -168,13 +168,20 @@ export const NO_FILTER: LogFilter = { who: 'all', status: 'all', project: 'all' 
  * 근무일지에 보여줄 기록. 최근 것이 먼저다.
  * 세션 종료처럼 프로젝트가 빠진 기록은 그 세션의 직전 프로젝트를 이어받는다.
  */
-export function filterLog(past: SessionEvent[], f: LogFilter): SessionEvent[] {
+export function filterLog(past: SessionEvent[], f: LogFilter): (SessionEvent & { resumed?: boolean })[] {
+  const waiting = new Set<string>()
   const last = new Map<string, string>()
   return past
     .map((e) => {
-      if (e.project) last.set(e.session, e.project)
-      const project = e.project ?? (e.role ? last.get(e.session) : undefined)
-      return project === e.project ? e : { ...e, project }
+      // 상태로 거르기 전에 같은 직원·세션의 직전 대기와 프로젝트를 확인한다.
+      const key = `${e.role}:${e.session}`
+      const resumed = waiting.has(key) && (e.status === 'working' || e.status === 'review')
+      if (e.status === 'waiting') waiting.add(key)
+      else waiting.delete(key)
+      if (e.project) last.set(key, e.project)
+      const project = e.project ?? (e.role ? last.get(key) : undefined)
+      const row = project === e.project ? e : { ...e, project }
+      return resumed ? { ...row, resumed } : row
     })
     .filter(
       (e) =>
@@ -196,4 +203,27 @@ export function formatDuration(minutes: number): string {
 export function formatClock(t: number, baseMinutes = 540): string {
   const m = Math.floor(t) + baseMinutes
   return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+/** 프로젝트별 최근 기록과 참여 상태. 다른 프로젝트에서 맡은 세션은 섞지 않는다. */
+export function projectCards(snap: Snapshot, projects: Project[]) {
+  const recent = new Map<string, ReturnType<typeof filterLog>>()
+  for (const row of filterLog(snap.past, NO_FILTER)) {
+    if (!row.project) continue
+    const list = recent.get(row.project) ?? []
+    if (list.length < 4) list.push(row)
+    recent.set(row.project, list)
+  }
+  return projects.map((p) => {
+    const state = snap.projects[p.id]
+    const members = state.members.map((role) => {
+      // 세션은 이미 우선순위순으로 정렬되어 있다.
+      const session = snap.staff[role].sessions.find((s) => s.project === p.id)
+      return { role, status: session?.status ?? 'idle' }
+    })
+    const active = members.filter((m) => m.status !== 'idle' && m.status !== 'done')
+    const status = active.sort((a, b) => PRIORITY[b.status] - PRIORITY[a.status])[0]?.status ?? 'idle'
+    const rows = recent.get(p.id) ?? []
+    return { ...p, members, rows, status, stage: state.stage, last: rows[0]?.t ?? -Infinity }
+  }).sort((a, b) => b.last - a.last)
 }

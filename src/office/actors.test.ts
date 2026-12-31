@@ -87,4 +87,30 @@ describe('직원 이동', () => {
     expect(a.moving).toBe(false)
     expect([a.x, a.y]).toEqual([SPOTS.analyst.meeting.x, SPOTS.analyst.meeting.y])
   })
+
+  it('출발 직후 요청이 끝나면 자리에서 멀어진 만큼만 되짚는다', () => {
+    for (const id of ROLE_IDS) {
+      for (const from of PLACES) {
+        const to = from === 'lounge' ? 'desk' : 'lounge'
+        const a = createActor(id, from)
+        retarget(id, a, to, false)
+        stepActor(id, a, 6)
+        retarget(id, a, from, false)
+        stepActor(id, a, 6)
+        expect(a).toEqual(createActor(id, from))
+      }
+    }
+  })
+
+  it('중간에 돌아서도 책상을 우회하고 한 걸음으로 모퉁이에 닿아도 진행 방향을 바라본다', () => {
+    const a = createActor('analyst', 'desk')
+    retarget('analyst', a, 'lounge', false)
+    stepActor('analyst', a, 26)
+    retarget('analyst', a, 'desk', false)
+    expect(safePath(a)).toBe(true)
+    stepActor('analyst', a, 10)
+    expect(a.dir).toBe(-1)
+    stepActor('analyst', a, 16)
+    expect(a).toEqual(createActor('analyst', 'desk'))
+  })
 })

@@ -1,0 +1,80 @@
+.project-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(16px, 2.55dvh, 32px) clamp(16px, 1.7vw, 30px); }
+.project-card {
+  display: block;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid #33473b;
+  border-radius: 13px;
+  background: var(--color-panel);
+}
+.project-card:hover { border-color: #69966a; background: #192b22; }
+@media (min-width: 971px) {
+  .project-card[aria-pressed=true] { border-color: #b2e589; background: #1b3022; box-shadow: 0 0 0 1px #b2e589; }
+}
+.project-card .cover { display: block; height: clamp(128px, min(13.05vw, 21dvh), 250px); border-bottom: 1px solid #ffffff08; }
+.project-card .cover :is(img, canvas) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.card-body { display: block; padding: clamp(17px, 2.35dvh, 25px) clamp(19px, 1.58vw, 30px); }
+.card-title, .card-meta { display: flex; align-items: center; gap: 7px; }
+.card-title strong { font-size: clamp(19px, 1.5vw, 25px); letter-spacing: -0.02em; font-weight: 730; line-height: 1.25; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card-title .staff-status { background: color-mix(in srgb, currentColor 10%, transparent); font-weight: 640; }
+.card-meta { font-size: 14px; font-weight: 500; color: var(--color-sub); margin-top: clamp(14px, 1.9dvh, 24px); }
+.card-meta i { width: 1px; height: 12px; background: #3b5044; margin-inline: 6px; }
+.card-meta svg:last-child { margin-left: auto; color: #859b8e; }
+.project-card:is([aria-pressed=true], :hover) .card-meta svg:last-child { color: var(--color-leaf); }
+.project-info h2 { display: flex; align-items: center; gap: 11px; font-size: 24px; font-weight: 760; line-height: 1.25; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.project-info h2 svg { flex: none; color: var(--color-leaf); }
+.project-rail p { margin-block: 14px; font-size: 14px; color: var(--color-sub); }
+.stage-line { display: flex; justify-content: space-between; margin: 24px 0 11px; font-size: 14px; font-weight: 570; color: var(--color-sub); }
+.stage-line b { color: var(--color-leaf); }
+.project-info ol { display: flex; gap: 5px; }
+.project-info li { flex: 1; text-align: center; line-height: 30px; font-size: 13px; border-radius: 4px; color: #a6b9ad; background: #23362c; }
+.project-info [aria-current] { color: #17301e; background: var(--color-leaf); font-weight: 720; }
+.project-rail .project-members { padding-bottom: 17px; }
+.project-rail .staff-list, .project-rail .activity-list { display: block; margin-block: clamp(12px, 1.75dvh, 23px) 0; }
+.project-rail .staff-list button { min-height: clamp(47px, 6dvh, 72px); }
+.project-rail .staff-sprite { min-width: 0; margin: 0; }
+.project-activity { display: flex; flex-direction: column; flex: 1; }
+.project-rail .activity-list { margin-bottom: 22px; }
+.project-rail .activity-list li { height: clamp(33px, 4.46dvh, 52px); }
+.project-activity .page-action { margin-top: auto; }
+.project-sheet { margin: auto; width: min(92vw, 400px); max-height: 88dvh; overscroll-behavior: contain; color: var(--color-text); border: 1px solid #3c5645; border-radius: 16px; background: var(--color-panel); }
+.project-sheet::backdrop { background: #020c08c4; }
+.sheet-close { position: absolute; right: 16px; top: 16px; padding: 8px; border-radius: 7px; background: var(--color-panel2); border: 1px solid var(--color-line2); }
+.project-sheet .project-rail { border: 0; }
+.project-sheet .project-info h2 { font-size: 21px; padding-right: 35px; }
+.project-sheet .project-rail > section { padding-block: 20px; }
+.project-sheet .staff-list button { min-height: 46px; }
+.project-sheet .activity-list li { height: 35px; }
+@media (max-height: 820px) and (min-width: 971px) {
+  .project-card .cover { height: clamp(116px, 20dvh, 166px); }
+  .card-body { padding-block: 15px; }
+  .card-meta { margin-top: 10px; }
+  .stage-line { margin-top: 18px; }
+  .project-rail .staff-list button { min-height: 44px; }
+  .project-rail .activity-list li { height: 33px; }
+}
+@media (max-width: 1190px) {
+  .card-title strong { font-size: 18px; }
+  .card-meta { font-size: 13px; }
+  .project-rail .staff-list button { gap: 10px; font-size: 14px; }
+}
+@media (max-width: 970px) {
+  .project-zone { min-height: 100%; }
+  .project-card .cover { height: auto; aspect-ratio: 2.48; }
+}
+@media (max-width: 760px) {
+  .project-grid { gap: 14px; }
+  .card-title strong { font-size: 16px; }
+  .card-title .staff-status { min-width: auto; padding: 4px 7px; font-size: 12px; }
+  .card-body { padding: 16px; }
+  .card-meta { margin-top: 10px; }
+}
+@media (max-width: 590px) {
+  .project-grid { grid-template-columns: 1fr; gap: 18px; }
+  .card-title strong { font-size: 19px; }
+  .card-meta { font-size: 14px; }
+}
+@media (max-width: 365px) {
+  .project-rail .staff-list button { font-size: 13px; }
+  .project-rail .activity-list li { font-size: 12px; gap: 4px; }
+}

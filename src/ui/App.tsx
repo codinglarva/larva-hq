@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import logo from '../assets/logo.svg'
 import type { RoleId } from '../assets/staff'
 import { DONE_LINGER } from '../data/live'
@@ -14,11 +14,17 @@ import { OfficeView } from './OfficeView'
 import { ProjectsView } from './ProjectsView'
 import { SidePanel } from './SidePanel'
 import { StaffDetail } from './StaffDetail'
+import { SoundSettings } from './SoundSettings'
 import { useLive, type Live } from './useLive'
-import { DailyStats } from './DailyStats'
+import './pages.css'
 import { usePlayback, type Playback } from './usePlayback'
 
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
+const motionReduced = () => motionPreference.matches
+function watchMotion(notify: () => void) {
+  motionPreference.addEventListener('change', notify)
+  return () => motionPreference.removeEventListener('change', notify)
+}
 
 /** ?t=45 로 시작 시각(분)을, ?pause=1 로 멈춘 채 시작하도록 정할 수 있다. */
 function readQuery(end: number) {
@@ -58,7 +64,7 @@ export function App() {
 function DemoApp() {
   const source = demoSource
   const query = useMemo(() => readQuery(source.end), [source.end])
-  const play = usePlayback(source.end, query.start, !query.paused && !reducedMotion)
+  const play = usePlayback(source.end, query.start, !query.paused && !motionReduced())
   return <Shell source={source} play={play} />
 }
 
@@ -70,29 +76,30 @@ function LiveApp({ feed }: { feed: LiveFeed }) {
 
 /** link가 있으면 실시간 화면이다 */
 function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play: Playback; live?: Live; loadHistory?: LiveFeed['loadHistory'] }) {
+  const reducedMotion = useSyncExternalStore(watchMotion, motionReduced, motionReduced)
   const link = live?.link
   const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
-  const [view, setView] = useState<View>('office')
+  const [page, setPage] = useState<{ view: View; role?: RoleId; project?: string; key: number }>({ view: 'office', key: 0 })
+  const { view } = page
   const [selected, setSelected] = useState<RoleId | null>(null)
   const [highlight, setHighlight] = useState<RoleId | null>(null)
-  const [logRole, setLogRole] = useState<RoleId | 'all'>('all')
   const [expanded, setExpanded] = useState(false)
   // 같은 동작을 다시 눌러도 데모 애니메이션은 처음부터 재생한다.
   const [preview, setPreview] = useState<{ action: OwnerAction }>({ action: 'work' })
   const night = play.now < -180 || play.now >= 570
-  const navigate = (next: View, role: RoleId | 'all' = 'all') => {
+  const navigate = (next: View, target: { role?: RoleId; project?: string } = {}) => {
     setSelected(null)
     setHighlight(null)
     setExpanded(false)
-    setLogRole(role)
-    setView(next)
+    // 같은 탭에서 사원증으로 다시 이동할 때에도 이전 필터를 남기지 않는다.
+    setPage((prev) => ({ view: next, ...target, key: prev.key + 1 }))
   }
 
   useEffect(() => {
     if (!expanded) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !selected) setExpanded(false)
+      if (e.key === 'Escape' && !selected && !document.querySelector('#sound-panel:popover-open')) setExpanded(false)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
@@ -126,6 +133,13 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
           <time title="한국 시각"><SkyIcon night={night} />{formatClock(play.now)}</time>
         </div>
       </header>
+      <SoundSettings
+        staff={snap.staff}
+        period={live?.base ?? play.jump}
+        active={live ? link === 'open' : play.playing}
+        expanded={expanded}
+        office={view === 'office'}
+      />
       <button
         className="hq-zoom"
         hidden={view !== 'office'}
@@ -139,21 +153,35 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
       >
         <Icon name={expanded ? 'reduce' : 'expand'} size={21} />
       </button>
-      {view === 'projects' && <ProjectsView snap={snap} projects={projects} onSelect={setSelected} />}
+      {view === 'projects' && (
+        <ProjectsView
+          key={page.key}
+          snap={snap}
+          projects={projects}
+          initialProject={page.project}
+          link={link}
+          onSelect={setSelected}
+          onHistory={(project) => navigate('log', { project })}
+        />
+      )}
       {view === 'log' && (
         <LogView
           snap={snap}
           now={play.now}
           projects={projects}
-          showMain={source.demo}
-          initialWho={logRole}
-          ownerSignals={live?.ownerSignals}
-          statistics={live && <DailyStats live={live} past={snap.past} loadHistory={loadHistory} />}
+          key={page.key}
+          initialWho={page.role}
+          initialProject={page.project}
+          live={live}
+          loadHistory={loadHistory}
+          onSelect={setSelected}
+          onProject={(project) => navigate('projects', { project })}
         />
       )}
-      {/* 페이지를 전환해도 사옥의 애니메이션은 이어진다. */}
+      {/* 다른 탭에서는 사옥의 상태만 갱신하고 장면은 다시 그리지 않는다. */}
       <main className="hq-office" hidden={view !== 'office'} data-expanded={expanded}>
         <OfficeView
+          visible={view === 'office'}
           snap={snap}
           owner={live?.owner}
           preview={source.demo ? preview : undefined}
@@ -185,7 +213,7 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
           now={play.now}
           projects={projects}
           onClose={() => setSelected(null)}
-          onHistory={() => navigate('log', selected)}
+          onHistory={() => navigate('log', { role: selected })}
         />
       )}
       {source.demo && !expanded && (

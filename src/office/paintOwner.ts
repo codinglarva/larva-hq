@@ -125,6 +125,16 @@ function portrait(layer: Painted, img: HTMLCanvasElement, x: number, y: number, 
   ctx.restore()
 }
 
+/** 여섯 줄을 눈으로 따라간 후 한 장을 넘긴다. 책과 고개가 같은 박자를 쓴다. */
+export function readingPose(t: number) {
+  const beat = t % 4.2
+  const line = Math.floor(beat / 0.6)
+  if (line < 6) {
+    return { line, column: Math.floor((beat - line * 0.6) * 8), turn: 0, nod: line % 3 === 2 ? 1 : 0 }
+  }
+  return { line: -1, column: 0, turn: (beat - 3.6) / 0.6, nod: -1 }
+}
+
 function deskAction(R: Rect, x: number, y: number, action: OwnerAction, t: number) {
   if (action === 'guide') {
     const a = x - 35, b = y - 15
@@ -137,7 +147,21 @@ function deskAction(R: Rect, x: number, y: number, action: OwnerAction, t: numbe
     }
     R(a + 8, b, 1, 7, '#a76e40')
     R(a + 12, b + 4, 2, 5, '#e34f48')
-    R(a + 1+(Math.floor(t * 3) % 5), b + 4, 2, 1, '#668b54')
+    const { line, column, turn } = readingPose(t)
+    if (line >= 0) {
+      const left = a + 1 + (line >= 3 ? 9 : 0)
+      R(left + Math.min(column, 4 - line % 3), b + (line % 3) * 2, 2, 1, '#508450')
+    } else {
+      // 책등을 축으로 오른쪽 종이 끝이 들렸다가 왼쪽 면에 내려앉는다.
+      const edge = Math.round(8 * Math.cos(Math.PI * turn))
+      const lift = Math.round(5 * Math.sin(Math.PI * turn))
+      for (let i = 0; i <= 8; i++) {
+        const px = a + 8 + Math.round(edge * i / 8)
+        const py = b - 1 - Math.round(lift * i / 8)
+        R(px, py, 1, 7, turn < 0.5 ? '#e6d2a8' : PAPER)
+        R(px, py, 1, 1, '#fffbe1')
+      }
+    }
   } else if (action === 'coffee') {
     const sip = Math.max(0, Math.sin(t * 2))
     const a = x - 23 + Math.round(4 * sip), b = y - 15 - Math.round(2 * sip)
@@ -168,10 +192,10 @@ function deskAction(R: Rect, x: number, y: number, action: OwnerAction, t: numbe
   }
 }
 
-export function paintOwner(layer: Painted, img: HTMLCanvasElement, action: OwnerAction, elapsed: number, t: number) {
+export function paintOwner(layer: Painted, img: HTMLCanvasElement, action: OwnerAction, t: number) {
   const { R } = layer
   const { x, y } = OWNER_SEAT
-  const pose = ownerPose(action, elapsed)
+  const pose = ownerPose(action, t)
   if (!pose || pose.walking) {
     R(x - 33, y - 10, 18, 2, INK)
     R(x - 32, y - 11, 16, 2, '#bacecf')
@@ -182,7 +206,7 @@ export function paintOwner(layer: Painted, img: HTMLCanvasElement, action: Owner
     briefcase(R, pose.x+(pose.dir === 1 ? 16 : -27), pose.y - 7 - bob)
     return
   }
-  const nod = action === 'guide' ? Math.round(Math.sin(t * 3)) : 0
+  const nod = action === 'guide' ? readingPose(t).nod : action === 'work' && t % 3.5 > 3 ? 1 : 0
   portrait(layer, img, x, y + nod, -1, action, t)
   briefcase(R, x + 3, y + 4)
   deskAction(R, x, y, action, t)

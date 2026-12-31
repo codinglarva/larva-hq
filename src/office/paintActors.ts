@@ -1,15 +1,19 @@
-import { SPRITE_H, SPRITE_W } from '../assets/staff'
+import { SPRITE_H, SPRITE_W, STAFF } from '../assets/staff'
 import type { Status } from '../domain/types'
 import type { Actor } from './actors'
+import { workFrame } from './deskWork'
 import type { Rect } from './painter'
 
 export const LARVA_W = SPRITE_W + 2
 export const LARVA_H = SPRITE_H + 4
 
-/**
- * 애벌레 한 마리를 세로 줄 단위로 그린다. 줄마다 높이를 달리해 꿈틀거림·타이핑·끄덕임을 만든다.
- * idx는 직원 순번으로, 여럿이 같은 박자로 움직이지 않게 한다.
- */
+// 여섯 직원의 스프라이트 모두 19열부터는 머리와 모자가 함께 움직인다.
+const HEAD = 19
+const localTime = (t: number, idx: number) => t + idx * 0.46
+const listening = (time: number) => time % 3 < 0.5
+const speaking = (time: number) => time % 5 < 1.6
+
+/** 한 프레임에 같은 높이로 움직이는 몸마디를 묶어 그린다. */
 export function paintLarva(
   ctx: CanvasRenderingContext2D,
   img: HTMLCanvasElement,
@@ -20,74 +24,133 @@ export function paintLarva(
   sleepy: boolean,
 ): void {
   ctx.clearRect(0, 0, LARVA_W, LARVA_H)
-  const ph = idx * 1.7
-  const still = !a.moving
-  let sx = 0
-  if (status === 'error' && still) sx = ((t * 12) | 0) % 8 < 3 ? (((t * 12) | 0) % 2 ? 1 : -1) : 0
-  for (let c = 0; c < SPRITE_W; c++) {
-    let dy = 0
-    const head = c >= 20 && c < 33
-    const back = c >= 6 && c < 20
-    // 걸을 때는 몸통만 느리고 낮게 물결친다. 폭을 키우면 꿈틀거림이 과해 보인다.
-    if (a.moving) dy = c < 21 ? Math.round(Math.sin(t * 5 - c * 0.3) * 0.7) : 0
-    else if (a.place === 'meeting') dy = head && ((t * 1.2 + idx * 0.9) | 0) % 3 === 0 && ((t * 6) | 0) % 2 ? -1 : 0
-    else if (status === 'working') dy = head && ((t * 6 + ph) | 0) % 3 === 0 ? 1 : 0
-    else if (status === 'review') dy = head && Math.sin(t * 2 + ph) > 0.5 ? 1 : 0
-    else if (status === 'waiting') dy = c >= 33 && ((t * 2 + ph) | 0) % 2 ? -1 : 0
-    else if (status === 'done') dy = ((t * 2 + ph) | 0) % 4 === 0 ? -Math.round(Math.abs(Math.sin(t * 9))) : 0
-    else if (sleepy) dy = back && Math.sin(t * 1.1) > 0 ? -1 : 0
-    else if (status === 'idle') dy = back && Math.sin(t * 1.2 + ph) > 0.6 ? -1 : 0
-    ctx.drawImage(img, c, 0, 1, SPRITE_H, c + 1 + sx, 2 + dy, 1, SPRITE_H)
+  const time = localTime(t, idx)
+  function band(start: number, end: number, dy: number, dx = 0) {
+    ctx.drawImage(img, start, 0, end - start, SPRITE_H, start + 1 + dx, 2 + dy, end - start, SPRITE_H)
+  }
+
+  if (a.moving) {
+    // 뒷마디가 먼저 들리고 앞마디가 따라온다. 얼굴과 모자는 수평을 유지한다.
+    const lift = (phase: number) => Math.sin(time * 6 - phase) > 0.3 ? -1 : 0
+    band(0, 8, lift(0))
+    band(8, 13, lift(1.2))
+    band(13, HEAD, lift(2.4))
+    band(HEAD, SPRITE_W, 0)
+    return
+  }
+
+  const id = STAFF[idx].id
+  // QA와 리뷰어의 훅은 작업을 시작하면 두 직원을 검수대로 보낸다.
+  const inspecting = status === 'review' && (id === 'verifier' || id === 'reviewer')
+  let head = 0
+  let back = 0
+  let tail = 0
+  let shift = 0
+  if (a.place === 'meeting') {
+    if (speaking(time) && Math.sin(time * 9) > 0.5) head = -1
+  } else if (status === 'working' || inspecting) {
+    const pose = workFrame(id, t)
+    head = pose.head
+    back = pose.back ?? 0
+    tail = pose.tail ?? 0
+    shift = pose.shift ?? 0
+  } else if (status === 'review') {
+    if (Math.sin(time * 2) > 0.5) head = 1
+  } else if (status === 'waiting') {
+    if (listening(time)) head = -1
+  } else if (status === 'done') {
+    band(0, SPRITE_W, time % 2.5 < 0.23 ? -1 : 0)
+    return
+  } else if (status === 'error') {
+    const beat = Math.floor(time * 12) % 24
+    band(0, SPRITE_W, 0, beat === 0 ? -1 : beat === 1 ? 1 : 0)
+    return
+  } else if (status === 'idle') {
+    const breath = Math.sin(time * (sleepy ? 1.1 : 1.6))
+    if (breath > 0.3) back = -1
+    if (sleepy && breath < -0.7) head = 1
+  }
+
+  band(0, 8, tail, shift)
+  band(8, HEAD, back, shift)
+  band(HEAD, SPRITE_W, head, shift)
+}
+
+type Glyph = Exclude<Status, 'idle'> | 'talk'
+
+/** 색을 구분하지 않아도 읽히도록 각 상태에 다른 9×9 기호를 쓴다. */
+const GLYPHS: Record<Glyph, { fill: string; ink: string; rows: string[] }> = {
+  working: { fill: '#C1F49A', ink: '#214324', rows: [
+    '.....###.', '....##.##', '...##..##', '..##.###.', '.##..##..', '##..##...', '#.###....', '###......', '.........',
+  ] },
+  review: { fill: '#A3DFFF', ink: '#153F59', rows: [
+    '..###....', '.#...#...', '#.....#..', '#.....#..', '#.....#..', '.#...##..', '..######.', '......###', '.......##',
+  ] },
+  waiting: { fill: '#FFDA83', ink: '#60320C', rows: [
+    '..#####..', '.#######.', '.##...##.', '.....###.', '...####..', '...##....', '.........', '...##....', '...##....',
+  ] },
+  error: { fill: '#FFABA2', ink: '#6B191E', rows: [
+    '...###...', '...###...', '...###...', '...###...', '...###...', '....#....', '.........', '...###...', '...###...',
+  ] },
+  done: { fill: '#98F5D7', ink: '#104A3B', rows: [
+    '.........', '.......##', '......###', '.....###.', '##..###..', '######...', '.####....', '..##.....', '.........',
+  ] },
+  unknown: { fill: '#D1D9D6', ink: '#364C45', rows: [
+    '##.####..', '.##...###', '#.##....#', '...##....', '..#.##...', '...#.##..', '......##.', '....#..##', '.........',
+  ] },
+  talk: { fill: '#F1E6C8', ink: '#605134', rows: [
+    '.........', '.........', '#########', '#########', '.........', '######...', '######...', '.........', '.........',
+  ] },
+}
+
+/** 책상에서는 머리 위, 좌석 간격이 좁은 검수대와 회의석에서는 앞쪽에 표시한다. */
+const ABOVE = { dx: 13, dy: -45 }
+const BESIDE = { dx: 29, dy: -28 }
+
+export function bubbleOffset(a: Actor) {
+  return !a.moving && (a.place === 'review' || a.place === 'meeting') ? BESIDE : ABOVE
+}
+
+export const BUBBLE_RADIUS = 8
+
+function bubble(R: Rect, x: number, y: number, kind: Glyph, age: number) {
+  const { fill, ink, rows } = GLYPHS[kind]
+  const edge = '#101F19'
+  if (age < 0.46) y -= Math.round(4 * Math.sin(age / 0.46 * Math.PI))
+  R(x - 7, y + 2, 15, 16, '#1A100D66')
+  R(x - 6, y, 13, 16, edge)
+  R(x - 7, y + 1, 15, 14, edge)
+  R(x - BUBBLE_RADIUS, y + 2, 17, 12, edge)
+  R(x - 6, y + 1, 13, 14, fill)
+  R(x - 7, y + 2, 15, 12, fill)
+  R(x - 5, y + 1, 11, 1, '#FFFFFFA8')
+  for (let i = 0; i < 4; i++) {
+    R(x - 4 + i, y + 15 + i, 9 - i * 2, 1, edge)
+    R(x - 3 + i, y + 15 + i, 7 - i * 2, 1, fill)
+  }
+  R(x, y + 19, 1, 1, edge)
+  for (let r = 0; r < rows.length; r++)
+    for (let c = 0; c < rows[r].length; c++)
+      if (rows[r][c] === '#') R(x + c - 4, y + 3 + r, 1, 1, ink)
+
+  if (age < (kind === 'done' ? 1.25 : 0.57)) {
+    const spread = Math.round(3 * Math.min(1, age * 2))
+    for (const [px, py] of [[x - 11 - spread, y + 2 - spread], [x + 11 + spread, y + 5 - spread * 2], [x + 12, y + 11 + spread]]) {
+      R(px - 1, py, 3, 1, '#FFF6B6')
+      R(px, py - 1, 1, 3, '#FFF6B6')
+    }
   }
 }
 
-type Glyph = 'bell' | 'bang' | 'q' | 'check' | 'mag'
-const GLYPH: Record<Glyph, string[]> = {
-  bell: ['..#..', '.###.', '.###.', '#####', '..#..'],
-  bang: ['..#..', '..#..', '..#..', '.....', '..#..'],
-  q: ['.##..', '...#.', '..#..', '.....', '..#..'],
-  check: ['.....', '....#', '...#.', '#.#..', '.#...'],
-  mag: ['.##..', '#..#.', '#..#.', '.##..', '...##'],
-}
-const GLYPH_COLOR: Record<Glyph, string> = { bell: '#8A5A12', bang: '#B3312F', q: '#55635B', check: '#2F6B45', mag: '#2A5B78' }
-
-function bubble(R: Rect, x: number, y: number, kind: Glyph | 'dots' | 'talk', t: number, bg: string) {
-  R(x + 1, y, 7, 9, '#0A1912'); R(x, y + 1, 9, 7, '#0A1912'); R(x + 1, y + 1, 7, 7, bg)
-  R(x + 3, y + 9, 3, 1, '#0A1912'); R(x + 4, y + 10, 1, 1, '#0A1912'); R(x + 4, y + 8, 1, 1, bg)
-  if (kind === 'dots') {
-    const k = ((t * 4) | 0) % 4
-    for (let i = 0; i < 3; i++) if (i < k) R(x + 2 + i * 2, y + 4, 1, 1, '#2F5A40')
-  } else if (kind === 'talk') {
-    R(x + 2, y + 3, 5, 1, '#605134'); R(x + 2, y + 5, (((t * 3) | 0) % 3) + 2, 1, '#605134')
-  } else {
-    GLYPH[kind].forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && R(x + 2 + c, y + 2 + r, 1, 1, GLYPH_COLOR[kind])))
-  }
-}
-
-/** 머리 위 말풍선과 완료 반짝임, 졸음 표시. 걷는 동안에는 그리지 않는다. */
-export function paintBubble(R: Rect, a: Actor, status: Status, t: number, idx: number, sleepy: boolean): void {
-  if (a.moving) return
+/** 상태가 바뀐 순간에만 뛰어오르고, 입력 대기·오류를 포함한 기호는 계속 보인다. */
+export function paintBubble(R: Rect, a: Actor, status: Status, t: number, idx: number, sleepy: boolean, age = Infinity): void {
   const x = Math.round(a.x)
   const y = Math.round(a.y)
-  const bx = x + a.dir * 12 - 4
-  const by = y - 37
-  if (a.place === 'meeting') {
-    if (((t * 0.6 + idx * 1.3) | 0) % 3 === 0) bubble(R, bx, by, 'talk', t, '#F1E6C8')
-  } else if (status === 'working') bubble(R, bx, by, 'dots', t, '#F1E6C8')
-  else if (status === 'review') bubble(R, bx, by, 'mag', t, '#D9EEF7')
-  else if (status === 'done') {
-    bubble(R, bx, by, 'check', t, '#F7E6B8')
-    for (let i = 0; i < 3; i++) {
-      const k = (t * 1.2 + i * 0.33) % 1
-      const px = x + a.dir * 8 + [-16, 14, 2][i]
-      const py = y - 30 - 10 * k + [2, -2, -8][i]
-      if (k < 0.7) { R(px, py, 1, 3, '#F3D38C'); R(px - 1, py + 1, 3, 1, '#F3D38C') }
-    }
-  } else if (status === 'error') {
-    if (((t * 3) | 0) % 4 !== 3) bubble(R, bx, by, 'bang', t, '#F7C6C2')
-  } else if (status === 'unknown') bubble(R, bx, by, 'q', t, '#C9D2CC')
-  else if (status === 'waiting') bubble(R, bx, by - (((t * 2) | 0) % 2), 'bell', t, '#FFE1B5')
-  else if (sleepy) {
+  if (status !== 'idle') {
+    const { dx, dy } = bubbleOffset(a)
+    const talking = !a.moving && a.place === 'meeting' && status === 'working' && speaking(localTime(t, idx))
+    bubble(R, x + a.dir * dx, y + dy, talking ? 'talk' : status, age)
+  } else if (sleepy) {
     const k = (t * 0.8) % 1
     const zx = x + a.dir * 14
     R(zx, y - 28 - k * 8, 3, 1, '#F1E6C8'); R(zx + 1, y - 27 - k * 8, 1, 1, '#F1E6C8'); R(zx, y - 26 - k * 8, 3, 1, '#F1E6C8')

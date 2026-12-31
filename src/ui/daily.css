@@ -1,0 +1,159 @@
+.page-zone.stats-zone { padding-bottom: 20px; }
+.stats-range, .stats-range > div, .stats-notice, .stats-metrics > div > div,
+.stats-legend, .stats-matrix th div, .daily-owner, .daily-summary li {
+  display: flex;
+  align-items: center;
+}
+.stats-range, .stats-notice { justify-content: space-between; gap: 10px; }
+.stats-range > div { gap: 16px; }
+.stats-range strong { font-size: 18px; font-weight: 680; letter-spacing: -.025em; }
+.stats-range span, .stats-all, .stats-matrix p { font-size: 13px; color: #90a398; }
+.stats-range button, .stats-notice button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: #1a2b22;
+  border: 1px solid #33493c;
+  border-radius: 7px;
+}
+.stats-range button:enabled:hover, .stats-notice button:hover { border-color: var(--color-leaf); color: var(--color-leaf); }
+.stats-range button:disabled { opacity: .35; }
+.stats-zone button:disabled, .daily button:disabled { cursor: default; }
+.stats-notice { color: var(--color-sub); font-size: 14px; margin-top: 10px; }
+.stats-notice button { width: auto; padding-inline: 9px; flex: none; }
+.stats-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  margin-block: clamp(15px, 2.1dvh, 28px) clamp(20px, 3dvh, 36px);
+}
+.stats-metrics > div, .stats-matrix { background: var(--color-panel); border: 1px solid #2d4236; border-radius: 11px; }
+.stats-metrics > div { padding: clamp(16px, 2dvh, 28px) clamp(18px, 1.6vw, 26px); }
+.stats-metrics > div > div { color: #bed0c3; gap: 8px; font-weight: 580; }
+.stats-metrics strong {
+  display: inline-block;
+  font-size: clamp(28px, 2.25vw, 40px);
+  line-height: 1.15;
+  margin-top: 12px;
+  letter-spacing: -.03em;
+  font-weight: 730;
+}
+.stats-metrics small { color: var(--color-sub); margin-left: 6px; font-size: 14px; }
+.stats-matrix { padding: clamp(18px, 2.3dvh, 30px) clamp(18px, 1.75vw, 36px); }
+.stats-legend { gap: 4px; font-size: 12px; color: #90a398; }
+.stats-legend i { width: 13px; height: 13px; background: #213429; border-radius: 3px; }
+.stats-legend i:nth-of-type(2) { background: #37583b; }
+.stats-legend i:nth-of-type(3) { background: #628a4a; }
+.stats-legend i:nth-of-type(4) { background: var(--color-leaf); }
+.stats-table { margin: 12px -4px 0; overflow: auto; }
+.stats-table table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 14px; }
+.stats-table td, .stats-table th { text-align: center; padding: 3px 4px; }
+.stats-table th { font-weight: 580; }
+.stats-table thead th { color: var(--color-sub); font-size: 13px; }
+.stats-table th:first-child { width: 23%; text-align: left; }
+.stats-table th:last-child, .stats-table td:last-child { width: 9%; }
+.stats-table td:last-child { font-size: 16px; }
+.stats-table th div { gap: 10px; min-height: clamp(35px, 4.38dvh, 55px); }
+.stats-table th b { display: none; }
+.stats-table button { width: 100%; outline-offset: -2px; }
+.stats-table thead button { display: flex; align-items: baseline; justify-content: center; gap: 5px; font-weight: 650; padding: 8px 0; line-height: 1.3; }
+.stats-table thead button small { font-size: 12px; font-weight: 470; color: #90a398; }
+.stats-table td button { height: clamp(33px, 4.15dvh, 52px); border-radius: 5px; font-weight: 695; }
+.stats-table [data-heat="0"] { color: #94b19e; background: #192e23; }
+.stats-table [data-heat="1"] { color: #f0ffed; background: #2a4933; }
+.stats-table [data-heat="2"] { color: #f2ffef; background: #41643e; }
+.stats-table [data-heat="3"] { color: #142318; background: #83b660; }
+.stats-table [data-heat="4"] { color: #142318; background: #acd784; }
+.stats-table td button:is([aria-pressed=true], :hover) { box-shadow: inset 0 0 0 1.5px var(--color-leaf); }
+.stats-table thead button:enabled:is([aria-pressed=true], :hover), .daily-summary h3 strong,
+.daily-bars [aria-pressed=true] b { color: var(--color-leaf); }
+.stats-matrix p, .stats-all { margin-top: 15px; }
+.stats-all summary { cursor: pointer; }
+.stats-all summary:hover { color: var(--color-leaf); }
+.stats-all p, .stats-all ul { margin-top: 8px; }
+.stats-all ul { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+
+.daily-bars {
+  height: clamp(138px, 20vh, 250px);
+  margin-top: 18px;
+  display: flex;
+  justify-content: space-between;
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), #293d3366 calc(25% - 1px) 25%);
+}
+.daily-bars button { width: 13%; display: flex; align-items: center; flex-direction: column; justify-content: flex-end; gap: 7px; }
+.daily-bars i { width: 66%; max-width: 38px; border-radius: 4px 4px 1px 1px; background: #456949; }
+.daily-bars button:is([aria-pressed=true], :hover) i { background: var(--color-leaf); }
+.daily-bars small { color: var(--color-sub); }
+.daily-bars b { font-size: 14px; }
+.daily-summary { flex: 1; display: flex; flex-direction: column; min-height: 452px; }
+.daily-owner, .daily-summary li { gap: 14px; }
+.daily-owner { padding: 18px 0; border-bottom: 1px solid var(--color-line); margin-bottom: 20px; }
+.daily-owner small { display: block; color: #adbfb1; margin-top: 3px; }
+.daily-owner strong { margin-left: auto; color: #ffcf84; }
+.daily-summary h3 { display: flex; font-weight: 680; margin-bottom: 10px; justify-content: space-between; }
+.daily-summary ul { display: grid; grid-template-rows: repeat(6, 1fr); flex: 1; }
+.daily-summary li { min-height: 36px; }
+.daily-summary li b { font-weight: 595; }
+.daily-summary li > span:last-child { font-size: 14px; color: var(--color-sub); margin-left: auto; }
+
+@media (max-height: 820px) and (min-width: 971px) {
+  .stats-metrics { margin-block: 14px; }
+  .stats-metrics > div, .stats-matrix { padding-block: 13px; }
+  .stats-metrics strong { margin-top: 6px; }
+  .stats-table { margin-top: 3px; }
+  .stats-matrix p { margin-top: 8px; }
+  .stats-table th div { min-height: 31px; }
+  .stats-table td button { height: 30px; }
+  .daily-summary { min-height: 418px; }
+  .daily-bars { height: 135px; }
+}
+@media (max-width: 1190px) {
+  .stats-matrix { padding-inline: 15px; }
+  .stats-metrics { gap: 9px; }
+  .stats-table th:first-child { width: 18%; }
+}
+@media (min-width: 971px) and (max-width: 1190px), (max-width: 760px) {
+  .stats-table th div span:not(.staff-sprite) { display: none; }
+  .stats-table th b { display: inline; }
+}
+@media (max-width: 970px) {
+  .daily-summary { min-height: auto; }
+}
+@media (max-width: 760px) {
+  .daily-summary li { min-height: 45px; }
+  .daily-bars { height: 170px; }
+}
+@media (max-width: 590px) {
+  .stats-range { gap: 4px; }
+  .stats-range > div { gap: 7px; }
+  .stats-range button { width: 28px; height: 30px; }
+  .stats-range strong { font-size: 15px; white-space: nowrap; }
+  .stats-range span { font-size: 12px; text-align: right; }
+  .stats-metrics { gap: 7px; margin-block: 13px 17px; }
+  .stats-metrics > div { padding: 13px 9px; border-radius: 8px; }
+  .stats-metrics > div > div { font-size: 12px; white-space: nowrap; }
+  .stats-metrics > div > div span { display: none; }
+  .stats-metrics strong { font-size: 24px; }
+  .stats-metrics small { font-size: 12px; margin-left: 4px; }
+  .stats-matrix { padding: 16px 12px 14px; }
+  .stats-matrix h2 { font-size: 16px; gap: 6px; }
+  .stats-legend { gap: 2px; font-size: 10px; }
+  .stats-legend i { width: 10px; height: 10px; }
+  .stats-table th:first-child { width: 14%; }
+  .stats-table .staff-sprite { display: none; }
+  .stats-table td, .stats-table th { padding-inline: 1px; font-size: 11px; }
+  .stats-table thead th { font-size: 11px; }
+  .stats-table thead button { flex-direction: column; align-items: center; gap: 1px; }
+  .stats-table thead button small { font-size: 10px; }
+  .stats-table th div { font-size: 12px; min-height: 31px; }
+  .stats-table td button { height: 30px; border-radius: 4px; }
+  .stats-table td:last-child, .daily-summary li { font-size: 14px; }
+  .stats-matrix p, .stats-all { font-size: 12px; }
+}
+@media (max-width: 364px) {
+  .stats-matrix h2 svg { display: none; }
+  .stats-range span { font-size: 11px; }
+  .stats-metrics > div { padding-inline: 6px; }
+  .stats-metrics > div > div { font-size: 11px; }
+}

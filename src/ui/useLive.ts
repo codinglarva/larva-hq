@@ -29,10 +29,9 @@ export function useLive(feed: LiveFeed): Live {
           const staff = list.filter((e) => e.role !== 'owner')
           if (staff.length) setWire((prev) => [...prev, ...staff])
           const owner = list.filter((e) => e.role === 'owner')
-          if (owner.length) {
-            setSignals((prev) => [...prev, ...owner])
-            setMs(Date.now())
-          }
+          if (owner.length) setSignals((prev) => [...prev, ...owner])
+          // 복구한 최신 기록도 연결 직후 첫 화면에 포함해 다음 시계 갱신에서 새 알림이 울리지 않게 한다.
+          setMs(Date.now())
         },
         link: setLink,
       }),

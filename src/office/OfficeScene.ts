@@ -26,8 +26,8 @@ const DESK_GLOW: Partial<Record<Status, string>> = {
   review: '#9bdcf630',
   waiting: '#ffb86b40',
 }
-/** 가구 화면은 이 주기(1초당 장수)로만 다시 그린다 */
-const FURNITURE_FPS = 12
+/** 위치는 매 프레임 갱신하고, 작은 픽셀 그림은 초당 12장만 다시 그린다. */
+const PIXEL_FPS = 12
 
 function pixelTexture(canvas: HTMLCanvasElement): Texture {
   const tex = Texture.from(canvas)
@@ -67,6 +67,7 @@ interface Larva {
   ctx: CanvasRenderingContext2D
   texture: Texture
   img: HTMLCanvasElement
+  key: string
 }
 
 /**
@@ -85,16 +86,17 @@ export class OfficeScene {
   clock = 0
   /** 창밖과 조명에 쓰는 하루 중 시각(자정부터 센 분) */
   minuteOfDay = 9 * 60
-  /** true면 걷던 직원이 그 자리에 멈춘다(일시정지) */
+  /** 직원의 이동과 몸짓을 멈춘다. 사장님 동작 미리보기는 별도로 재생한다. */
   paused = false
   /** true면 움직임을 멈추고 이동은 바로 배치한다 */
   reducedMotion = false
 
   private snap: Snapshot | null = null
   private t = 0
+  private bubbleStart: Partial<Record<RoleId, number>> = {}
   private ownerImage!: HTMLCanvasElement
   private ownerAction: OwnerAction = 'work'
-  private ownerStarted = 0
+  private ownerElapsed = 0
   private world = new Container()
   private light = new Container()
   private larvae = {} as Record<RoleId, Larva>
@@ -152,7 +154,7 @@ export class OfficeScene {
       const body = new Sprite(texture)
       body.position.set(-18, -25)
       node.addChild(shadow, body)
-      this.larvae[s.id] = { node, ctx, texture, img: sprites[i] }
+      this.larvae[s.id] = { node, ctx, texture, img: sprites[i], key: '' }
       this.world.addChild(deskSprite, node)
 
       const glow = new Sprite(Texture.WHITE)
@@ -221,9 +223,14 @@ export class OfficeScene {
    * instant면 걷지 않고 바로 옮긴다(시각을 건너뛰었을 때).
    */
   update(snap: Snapshot, instant = false): void {
-    const first = !this.snap
+    const jump = instant || !this.snap || this.reducedMotion
+    for (const { id } of STAFF) {
+      const st = snap.staff[id]
+      if (jump) delete this.bubbleStart[id]
+      else if (st.status !== this.snap?.staff[id].status) this.bubbleStart[id] = this.t
+      retarget(id, this.actors[id], placeOf(st), jump)
+    }
     this.snap = snap
-    for (const s of STAFF) retarget(s.id, this.actors[s.id], placeOf(snap.staff[s.id]), instant || first || this.reducedMotion)
   }
 
   /** 색마다 한 번만 만든다. 상태가 바뀔 때마다 새로 만들면 재생이 돌수록 쌓인다. */
@@ -268,22 +275,26 @@ export class OfficeScene {
 
   showOwner(action: OwnerAction | 'away'): void {
     this.ownerAction = action === 'away' ? 'leave' : action
-    this.ownerStarted = action === 'away' ? -Infinity : this.t
+    this.ownerElapsed = action === 'away' ? Infinity : 0
   }
 
   private frame = (ticker: Ticker): void => {
     const snap = this.snap
     if (!snap) return
     const dt = Math.min(0.1, ticker.deltaMS / 1000)
-    if (!this.reducedMotion) this.t += dt
-    const t = this.t
-    const tick = Math.floor(t * FURNITURE_FPS)
+    if (!this.reducedMotion && !this.paused) this.t += dt
+    const t = this.reducedMotion ? 0 : this.t
+    const tick = Math.floor(t * PIXEL_FPS)
     const fx = this.fx.painted
     fx.clear()
     paintAmbient(fx.R, t, this.clock)
     paintOfficeDetails(fx.R, t)
-    const elapsed = this.reducedMotion ? Infinity : t - this.ownerStarted
-    paintOwner(fx, this.ownerImage, this.ownerAction, elapsed, t)
+    // 동작 줄이기를 해제하면 책상 동작만 재개하고 지난 출퇴근은 재생하지 않는다.
+    if (this.reducedMotion) {
+      if (this.ownerAction === 'arrive') this.ownerAction = 'work'
+      this.ownerElapsed = this.ownerAction === 'leave' ? Infinity : 0
+    } else this.ownerElapsed += dt
+    paintOwner(fx, this.ownerImage, this.ownerAction, this.ownerElapsed)
 
     let reviewing = false
     STAFF.forEach((s, i) => {
@@ -294,13 +305,18 @@ export class OfficeScene {
       const sleepy = s.id === 'reviewer' && st.status === 'idle' && !a.moving
 
       const larva = this.larvae[s.id]
-      paintLarva(larva.ctx, larva.img, a, st.status, t, i, sleepy)
-      larva.texture.source.update()
+      const pose = `${st.status}:${a.place}:${a.moving}:${tick}`
+      if (larva.key !== pose) {
+        larva.key = pose
+        paintLarva(larva.ctx, larva.img, a, st.status, t, i, sleepy)
+        larva.texture.source.update()
+      }
       larva.node.position.set(Math.round(a.x), Math.round(a.y))
       larva.node.scale.x = a.dir
       larva.node.zIndex = a.y
       larva.node.alpha = st.status === 'unknown' ? 0.45 : 1
-      paintBubble(fx.R, a, st.status, t, i, sleepy)
+      const age = this.t - (this.bubbleStart[s.id] ?? -Infinity)
+      paintBubble(fx.R, a, st.status, t, i, sleepy, age)
 
       const away = a.place !== 'desk' || a.moving
       const desk = this.desks[s.id]
@@ -320,8 +336,8 @@ export class OfficeScene {
         glow.label = color
         glow.texture = this.glowTexture(color)
       }
-      const blink = st.status === 'error' ? 3 : st.status === 'waiting' ? 2 : 0
-      glow.alpha = blink && Math.floor(t * blink) % 2 === 0 ? 0.5 : 1
+      const waiting = st.status === 'waiting'
+      glow.alpha = waiting && Math.floor(t * 2) % 2 === 0 ? 0.5 : 1
     })
 
     const benchKey = `${reviewing}:${reviewing ? tick : 0}`

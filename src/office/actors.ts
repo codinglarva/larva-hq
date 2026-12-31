@@ -39,12 +39,20 @@ function toAisle(a: Actor, from: Spot): Point[] {
 export function retarget(id: RoleId, a: Actor, want: Place, instant: boolean): void {
   if (want === a.place && !instant) return
   const to = SPOTS[id][want]
-  if (instant) {
+  if (instant || (a.x === to.x && a.y === to.y)) {
     Object.assign(a, { x: to.x, y: to.y, dir: to.dir, place: want, path: [], moving: false })
     return
   }
   const from = SPOTS[id][a.place]
-  a.path = [...toAisle(a, from), ...to.exit.slice().reverse(), { x: to.x, y: to.y }]
+  const entry = [...to.exit.slice().reverse(), { x: to.x, y: to.y }]
+  // 짧은 요청이 끝나 방금 떠난 자리로 돌아간다면 현재 통로에서 바로 돌아선다.
+  // 가구를 가로지르지 않도록 실제 진입 경로 위에 있을 때만 앞 구간을 생략한다.
+  const join = a.moving ? entry.findIndex((p, i) => {
+    if (i === 0) return false
+    const prev = entry[i - 1]
+    return (a.x - prev.x) * (a.x - p.x) <= 0 && (a.y - prev.y) * (a.y - p.y) <= 0
+  }) : -1
+  a.path = join < 0 ? [...toAisle(a, from), ...entry] : entry.slice(join)
   a.moving = true
   a.place = want
 }
@@ -58,6 +66,7 @@ export function stepActor(id: RoleId, a: Actor, dist: number): void {
     const dx = p.x - a.x
     const dy = p.y - a.y
     const d = Math.hypot(dx, dy)
+    if (dx !== 0) a.dir = dx > 0 ? 1 : -1
     if (d <= left) {
       a.x = p.x
       a.y = p.y
@@ -66,7 +75,6 @@ export function stepActor(id: RoleId, a: Actor, dist: number): void {
     } else {
       a.x += (dx / d) * left
       a.y += (dy / d) * left
-      if (Math.abs(dx) > 0.5) a.dir = dx > 0 ? 1 : -1
       left = 0
     }
   }

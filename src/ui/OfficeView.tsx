@@ -6,6 +6,7 @@ import type { OwnerState } from '../data/owner'
 import { attentionRoles } from '../domain/derive'
 import type { Snapshot } from '../domain/types'
 import { OfficeScene } from '../office/OfficeScene'
+import { BUBBLE_RADIUS, bubbleOffset } from '../office/paintActors'
 import { deskPropBounds } from '../office/deskProps'
 import { OWNER_ACTIONS, type OwnerAction } from '../office/paintOwner'
 
@@ -30,6 +31,7 @@ function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
 }
 
 interface Props {
+  visible: boolean
   snap: Snapshot
   preview?: { action: OwnerAction }
   owner?: OwnerState
@@ -61,9 +63,10 @@ function placeTags(scene: OfficeScene, tags: Partial<Record<RoleId, HTMLSpanElem
     let x = Math.round(a.x - a.dir * 8) * scale
     let y = (Math.round(a.y) - 24) * scale
     const w = el.offsetWidth
-    // 긴 이름표가 머리 위 말풍선을 덮지 않게 말풍선 반대쪽으로 민다
-    if (a.dir === 1) x = Math.min(x, (Math.round(a.x) + 6) * scale - w / 2)
-    else x = Math.max(x, (Math.round(a.x) - 5) * scale + w / 2)
+    // 실제 기호의 가장자리와 이름표 사이에 여백을 둔다.
+    const edge = (Math.round(a.x) + a.dir * (bubbleOffset(a).dx - BUBBLE_RADIUS - 2)) * scale
+    if (a.dir === 1) x = Math.min(x, edge - w / 2)
+    else x = Math.max(x, edge + w / 2)
     x = Math.max(w / 2 + 1, Math.min(x, OFFICE_W * scale - w / 2 - 1))
     for (let k = 0; k < 4; k++) {
       const hit = placed.find((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 2 && Math.abs(p.y - y) < TAG_H)
@@ -84,7 +87,7 @@ const SKY_PREVIEW = (() => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 })()
 
-export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, playing, reducedMotion, highlight, onHighlight, onSelect }: Props) {
+export function OfficeView({ visible, snap, preview, owner = 'away', now, jump, speed, playing, reducedMotion, highlight, onHighlight, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
@@ -108,7 +111,6 @@ export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, pl
         canvas.className = 'pixel block h-full w-full'
         hostRef.current?.appendChild(canvas)
         sceneRef.current = scene
-        scene.reducedMotion = reducedMotion
         scene.onFrame = () => placeTags(scene, tagRefs.current, scaleRef.current)
         setPhase('ready')
       })
@@ -120,7 +122,7 @@ export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, pl
         scene.destroy()
       }
     }
-  }, [reducedMotion])
+  }, [])
 
   useEffect(() => {
     const scene = sceneRef.current
@@ -129,9 +131,17 @@ export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, pl
     scene.minuteOfDay = SKY_PREVIEW ?? DAY_START + now
     scene.speed = speed
     scene.paused = !playing
-    scene.update(snap, lastJump.current !== jump)
+    scene.reducedMotion = reducedMotion
+    scene.update(snap, !visible || lastJump.current !== jump)
     lastJump.current = jump
-  }, [phase, snap, now, speed, jump, playing])
+  }, [phase, snap, now, speed, jump, playing, reducedMotion, visible])
+
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (phase !== 'ready' || !scene) return
+    if (visible) scene.app.start()
+    else scene.app.stop()
+  }, [phase, visible])
 
   useEffect(() => {
     if (phase === 'ready') sceneRef.current?.showOwner(preview?.action ?? owner)
@@ -226,7 +236,6 @@ export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, pl
             {STAFF.map((s) => {
               const st = snap.staff[s.id]
               const meta = STATUS_META[st.status]
-              const urgent = st.status === 'error' || st.status === 'waiting'
               return (
                 <span
                   key={s.id}
@@ -236,15 +245,15 @@ export function OfficeView({ snap, preview, owner = 'away', now, jump, speed, pl
                     tagRefs.current[s.id] = el
                   }}
                   className="staff-tag"
-                  style={{ borderColor: st.status === 'idle' ? undefined : meta.color }}
+                  style={{
+                    borderColor: st.status === 'idle' ? undefined : meta.color,
+                    paddingInline: scale < 1.15 ? 2 : undefined,
+                  }}
                 >
                   <i className="size-1.5 rounded-xs" style={{ background: meta.color }} />
                   {!compact && s.short}
-                  {!compact && (urgent || st.sessions.length > 1) && (
-                    <em className="font-medium not-italic text-sub">
-                      {urgent ? meta.label : ''}
-                      {st.sessions.length > 1 ? ` ×${st.sessions.length}` : ''}
-                    </em>
+                  {scale >= 1.8 && st.sessions.length > 1 && (
+                    <em className="font-medium not-italic text-sub">×{st.sessions.length}</em>
                   )}
                 </span>
               )

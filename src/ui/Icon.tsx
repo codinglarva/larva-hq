@@ -1,4 +1,23 @@
 const paths = {
+  volume: 'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+  mute: 'M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6',
+  music: 'M9 17V6l11-2v11 M9 10l11-2 M9 17a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0m11-2a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0',
+  check: 'M5 12l4 5L20 6',
+  down: 'M6 9l6 6 6-6',
+  left: 'M15 5l-7 7 7 7',
+  right: 'M9 5l7 7-7 7',
+  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1',
+  reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
+  clock: 'M12 3a9 9 0 1 1-.01 0M12 7v5l3 2',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+  timeline: 'M4 4v16h16M9 16v-3m5 3V7m5 9V3',
+  arrowRight: 'M4 12h16M14 6l6 6-6 6',
+  search: 'M10 3a7 7 0 1 1-.01 0M15 15l6 6',
+  user: 'M12 3a4 4 0 1 1-.01 0M4 21v-2a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v2',
+  book: 'M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  screen: 'M3 4h18v13H3zM8 21h8M12 17v4M7 9l2 2-2 2M12 13h4',
+  crown: 'M3 6l4 4 5-6 5 6 4-4-2 11H5L3 6zm3 14h12',
+  branch: 'M6 3v12a3 3 0 1 0 .01 0M6 15c8 0 12-2 12-6m0-6a3 3 0 1 0 .01 0',
   office: 'M3 21h18M5 21V4h10v17M15 9h4v12M9 8h2M9 12h2M9 16h2',
   projects: 'M3 6a1.5 1.5 0 0 1 1.5-1.5H10L12.5 7h7A1.5 1.5 0 0 1 21 8.5V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18zM3 10h18',
   log: 'M6 3.5h12A1.5 1.5 0 0 1 19.5 5v14a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5ZM8 3.5v17M11.5 8H16M11.5 12H15',
@@ -10,7 +29,9 @@ const paths = {
   close: 'm6 6 12 12M18 6 6 18',
 }
 
-export function Icon({ name, size = 20 }: { name: keyof typeof paths; size?: number }) {
+export type IconName = keyof typeof paths
+
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round">
       <path d={paths[name]} />

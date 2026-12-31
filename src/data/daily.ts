@@ -48,3 +48,28 @@ export function activityTable(rows: DailyRow[], today: string, current: Counts) 
   }
   return { days, totals, counts: [current, ...days.slice(1).map((day) => history.get(day)!)] }
 }
+
+const DAY = 86_400_000
+
+/** 한국 날짜 문자열을 기준으로 7일씩 묶는다. 집계 전인 날은 실제 0건과 구분한다. */
+export function activityWeek(table: ReturnType<typeof activityTable>, requested: number) {
+  const today = Date.parse(table.days[0])
+  const offsets = table.days.map((day) => (today - Date.parse(day)) / DAY)
+  // 기록이 통째로 빠진 주는 건너뛰되 다른 주의 날짜를 끌어와 빈 칸을 채우지는 않는다.
+  const weeks = [...new Set(offsets.map((n) => Math.floor(n / 7)))]
+  const page = Math.min(requested, weeks.length - 1)
+  const totals = empty()
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const offset = weeks[page] * 7 + 6 - i
+    const date = new Date(today - offset * DAY)
+    const index = offsets.indexOf(offset)
+    const counts = index === -1 ? null : table.counts[index]
+    if (counts) {
+      for (const id of ROLE_IDS) totals[id] += counts[id]
+      totals.owner += counts.owner
+      totals.guide += counts.guide
+    }
+    return { day: date.toISOString().slice(0, 10), weekday: '일월화수목금토'[date.getUTCDay()], counts }
+  })
+  return { days, totals, page, hasOlder: page + 1 < weeks.length }
+}
