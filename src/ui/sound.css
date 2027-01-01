@@ -129,3 +129,31 @@
   .hq-meta time { display: none; }
   #sound-panel { padding-inline: 15px; }
 }
+
+.sound-trigger:disabled { color: var(--color-dim); cursor: default; }
+.sound-radio {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 35px;
+  font-weight: 650;
+  font-size: 13px;
+}
+.sound-radio span { margin-left: auto; color: var(--color-sub); font-size: 12px; font-weight: 500; }
+.sound-radio:hover, .sound-radio:hover span, .sound-radio svg { color: var(--color-leaf); }
+.sound-channel h3 { font-size: 14px; font-weight: 650; }
+.sound-choice { display: flex; gap: 8px; margin-top: 8px; }
+.sound-choice button {
+  flex: 1;
+  min-height: 34px;
+  padding-inline: 4px;
+  color: #c2d4c8;
+  background: var(--color-panel2);
+  border: 1px solid var(--color-line2);
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sound-choice [aria-pressed=true] { border-color: var(--color-leaf); color: var(--color-leaf); background: #27422f; }
+.sound-choice button:hover { border-color: var(--color-leaf); color: var(--color-leaf); }

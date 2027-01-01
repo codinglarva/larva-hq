@@ -92,6 +92,45 @@ const CITY = [[0, 9, 5], [9, 6, 9], [15, 10, 4], [25, 5, 7], [30, 12, 3], [42, 7
 const STARS = [[6, 3], [17, 7], [29, 2], [38, 9], [51, 4], [60, 8], [71, 2], [83, 6], [94, 3], [103, 9], [115, 5], [126, 2]]
 const CLOUDS = [[0, 4, 9], [47, 8, 7], [88, 3, 11], [120, 10, 6]]
 
+/** 창틀 안에서만 보이는 빗줄기와 유리 표면을 느리게 흐르는 물방울. */
+export function paintRain(R: Rect, t: number, strength: number) {
+  if (strength <= 0) return
+  const tint = (color: string, opacity: number) => color + Math.round(strength * opacity).toString(16).padStart(2, '0')
+  const haze = tint('#5481d6', 60)
+  const streak = tint('#a5cbff', 51)
+  const drop = tint('#a3c9ff', 154)
+  const glint = tint('#d5edff', 221)
+  const splash = tint('#caeeff', 144)
+  const sill = tint('#76c5f3', 187)
+  for (const { x, w } of PANES) {
+    const rain: Rect = (px, py, width, height, color) => {
+      const left = Math.max(0, px)
+      const top = Math.max(0, py)
+      const right = Math.min(w, px + width)
+      const bottom = Math.min(GLASS_H, py + height)
+      if (right > left && bottom > top) R(x + left, WINDOW_Y + top, right - left, bottom - top, color)
+    }
+    rain(0, 0, w, GLASS_H, haze)
+    for (let i = 0; i < 38 * w / GLASS_W; i++) {
+      const y = Math.floor((i * 17.43 + t * (24 + i % 3 * 10)) % 34) - 6
+      const px = Math.floor((i * 13.7 + 3 + x) % w - y * 0.13)
+      rain(px + 1, y, 1, 2, streak)
+      rain(px, y + 2, 1, 2, i % 3 ? drop : glint)
+      if (y >= 24 && i % 3 === 0) {
+        rain(px - 1, 24, 3, 1, splash)
+        rain(px - 2, 23, 1, 1, drop)
+      }
+    }
+    for (let i = 0; i < 7; i++) {
+      const y = 1 + Math.floor((i * 13.8 + ((t * 0.55 + i) % 3) ** 2 * 1.8) % 23)
+      const px = Math.floor((i * 7.13 + 5) % w)
+      rain(px, y, 1, 2, glint)
+      rain(px - 1, y + 1, 1, 2, streak)
+    }
+    rain(0, GLASS_H - 1, w, 1, sill)
+  }
+}
+
 /**
  * 창밖 풍경을 그린다. minute은 자정부터 센 분, t는 흐르는 시간(초).
  * 해와 달은 시각에 따라 왼쪽 창에서 오른쪽 창으로 건너간다.
@@ -160,6 +199,7 @@ export function paintSky(R: Rect, minute: number, t: number): void {
       }
   })
 
+  paintRain(R, t, d.stars)
   for (const wx of WINDOW_XS) {
     R(wx + 21, WINDOW_Y, 2, GLASS_H, '#0E1C15')
     R(wx, WINDOW_Y + 12, GLASS_W, 1, '#0E1C15')

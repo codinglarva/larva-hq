@@ -1,0 +1,30 @@
+#sound-panel[data-radio=true] { width: min(522px, 100vw - 2 * var(--gutter)); }
+.radio { margin-top: 14px; word-break: keep-all; }
+.radio label { font-size: 14px; font-weight: 600; }
+.radio input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-line2);
+  border-radius: 7px;
+  font-size: 16px;
+  font-weight: 450;
+}
+.radio input:focus, .radio a:focus-visible { outline: 2px solid var(--color-leaf); }
+.radio iframe { display: block; width: 100%; min-height: 200px; aspect-ratio: 16 / 9; }
+.radio-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.radio-actions > * {
+  flex: 1 0 auto;
+  text-align: center;
+  color: var(--color-leaf);
+  background: var(--color-panel2);
+  border: 1px solid var(--color-line2);
+  border-radius: 7px;
+  padding: 9px 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.radio-actions > :first-child { background: var(--color-leaf); color: var(--color-bg); }
+.radio-actions > :hover { border-color: var(--color-leaf); filter: brightness(1.07); }

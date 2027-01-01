@@ -1,5 +1,6 @@
 import { DOOR_Y, OWNER_SEAT, OWNER_WALL_X } from '../assets/layout'
 import { WALK_SPEED } from './actors'
+import { paintMug, sip } from './paintBreak'
 import type { Painted, Rect } from './painter'
 
 /** 사장실에서만 재생하는 장면. 직원 상태나 근무일지와 연결하지 않는다. */
@@ -22,6 +23,24 @@ export function ownerPose(action: OwnerAction, elapsed: number) {
   const { x, y } = OWNER_SEAT
   const start = OWNER_WALL_X - 21
   const length = x - start + DOOR_Y - y
+  // 두 번의 독서 주기 뒤에는 복도를 통해 카페 앞까지 다녀온다.
+  // 잔을 든 산책은 휴식 중의 장면이므로 새 업무 신호가 오면 바로 끝난다.
+  if (action === 'coffee' && Number.isFinite(elapsed)) {
+    const beat = elapsed % (12.6 * 4) - 12.6 * 2
+    const corner = DOOR_Y - y
+    const toCafe = corner + x - 261
+    const rest = 2.5
+    const roundTrip = 2 * toCafe / WALK_SPEED + rest
+    if (beat >= 0 && beat < roundTrip) {
+      const progress = Math.min(toCafe, beat * WALK_SPEED, (roundTrip - beat) * WALK_SPEED)
+      return {
+        x: x - Math.max(0, Math.round(progress) - corner),
+        y: y + Math.min(corner, Math.round(progress)),
+        dir: beat < roundTrip / 2 ? -1 : 1,
+        walking: true,
+      }
+    }
+  }
   const leaving = action === 'leave'
   const distance = elapsed * WALK_SPEED
   if (leaving && distance >= length) return null
@@ -47,23 +66,34 @@ export function paintOwnerDesk(R: Rect) {
   R(x - 12, y, 29, 5, '#213a31')
   R(x - 10, y, 26, 2, '#c89c57')
   R(x - 6, y + 5, 19, 3, '#533621')
+  const edge = x - 83
   const left = x - 66
-  R(left + 1, y + 6, 59, 4, '#11241c55')
-  R(left + 2, y - 5, 55, 11, '#482e23')
-  for (const a of [left + 3, left + 52]) R(a, y + 6, 3, 3, '#543624')
-  R(left + 3, y - 5, 53, 10, '#825233')
-  R(left + 4, y - 3, 51, 7, '#6d412b')
-  R(left, y - 12, 59, 10, '#573829')
-  R(left, y - 13, 59, 9, '#cea16a')
-  R(left + 1, y - 12, 57, 1, '#e8c68f')
-  R(left, y - 5, 59, 1, '#f2cc80')
+  R(edge + 1, y + 6, 76, 4, '#11241c55')
+  R(edge + 2, y - 5, 72, 11, '#482e23')
+  for (const a of [edge + 3, left + 52]) R(a, y + 6, 3, 3, '#543624')
+  R(edge + 3, y - 5, 70, 10, '#825233')
+  R(edge + 4, y - 3, 68, 7, '#6d412b')
+  R(edge, y - 12, 76, 10, '#573829')
+  R(edge, y - 13, 76, 9, '#cea16a')
+  R(edge + 1, y - 12, 74, 1, '#e8c68f')
+  R(edge, y - 5, 76, 1, '#f2cc80')
   R(left + 39, y - 2, 13, 5, '#3d2a1a')
   R(left + 40, y - 2, 11, 4, GOLD)
   for (const z of [left + 42, left + 46]) {
     R(z, y - 1, 3, 2, '#694729')
     R(z + 1, y - 1, 1, 2, GOLD)
   }
-  // 초록 갓 스탠드, 책과 황동 장식
+  // 퇴근한 뒤에도 책상 위에 남는 접힌 신문
+  R(edge + 2, y - 17, 18, 12, INK)
+  R(edge + 3, y - 17, 16, 11, '#d2be9c')
+  R(edge + 3, y - 17, 16, 9, PAPER)
+  R(edge + 4, y - 16, 14, 2, '#2b3440')
+  R(edge + 4, y - 13, 5, 4, '#648577')
+  R(edge + 5, y - 12, 2, 2, '#c4dc9c')
+  for (let i = 0; i < 3; i++) R(edge + 10, y - 13 + i * 2, i < 2 ? 8 : 5, 1, '#86694e')
+  R(edge + 4, y - 7, 15, 1, '#ad8e64')
+
+  // 호출등의 불빛과 새 호 표시는 해당 물건을 누르는 버튼에서 그린다.
   R(left + 2, y - 10, 10, 2, INK)
   R(left + 3, y - 11, 8, 2, '#c79750')
   R(left + 6, y - 27, 2, 17, INK)
@@ -74,14 +104,18 @@ export function paintOwnerDesk(R: Rect) {
   R(left + 9, y - 22, 12, 3, '#162f23')
   R(left + 12, y - 24, 6, 3, '#539678')
   R(left + 10, y - 22, 10, 2, '#65a77b')
-  R(left + 11, y - 19, 8, 1, '#ffd078')
-  R(left + 13, y - 18, 4, 1, '#ffffc8')
+  R(left + 11, y - 19, 8, 2, '#8b9995')
+  R(left + 13, y - 19, 4, 1, '#c5cfbf')
   R(left + 16, y - 12, 10, 5, '#573829')
   R(left + 17, y - 12, 9, 3, PAPER)
   R(left + 17, y - 16, 10, 4, '#c56155')
   R(left + 18, y - 15, 8, 2, '#e1c699')
   R(left + 20, y - 20, 4, 4, GOLD)
   R(left + 19, y - 18, 6, 2, '#a96539')
+  R(left + 22, y - 12, 5, 8, '#69322b')
+  R(left + 23, y - 12, 3, 8, '#fc584b')
+  R(left + 24, y - 5, 1, 1, '#69322b')
+  R(left + 23, y - 12, 3, 1, '#ffb376')
 }
 
 function briefcase(R: Rect, x: number, y: number) {
@@ -135,6 +169,46 @@ export function readingPose(t: number) {
   return { line: -1, column: 0, turn: (beat - 3.6) / 0.6, nod: -1 }
 }
 
+/** 휴식 한 주기 동안 한 모금 마시고 두 면을 읽는다. */
+function paperTime(t: number) {
+  return t % 12.6 - 4.2
+}
+
+function newspaper(R: Rect, x: number, y: number, t: number) {
+  const { nod, turn } = readingPose(t)
+  y += nod
+  R(x - 1, y + 1, 28, 17, INK)
+  R(x, y - 1, 26, 17, INK)
+  for (const side of [0, 1]) {
+    const px = x + side * 13
+    R(px, y, 13, 16, side ? PAPER : '#dcc49b')
+    R(px + 1, y - 1, 10, 1, side ? '#ffe9b2' : '#efd8b0')
+    R(px + 1, y + 1, 10, 2, '#2b3440')
+    R(px + 1, y + 4, 10, 1, '#8d714d')
+    for (let j = 0; j < 5; j++) {
+      const width = side && j < 3 ? 3 : j % 2 ? 7 : 10
+      R(px + 1, y + 6 + 2 * j, width, 1, '#836851')
+    }
+  }
+  R(x + 12, y, 1, 17, '#aa8b65')
+  R(x + 18, y + 6, 6, 5, '#648577')
+  R(x + 19, y + 8, 2, 2, '#c4dc9c')
+  R(x + 1, y + 5, 4, 6, '#84583e')
+  R(x + 2, y + 6, 3, 3, GOLD)
+  R(x + 14, y + 16, 11, 1, '#e2c9a2')
+  if (turn === 0) return
+  const edge = Math.cos(Math.PI * turn)
+  const lift = 0.62 * Math.sin(Math.PI * turn)
+  for (let i = 0; i < 13; i++) {
+    const px = x + 13 + Math.round(i * edge)
+    const py = y - Math.round(i * lift)
+    R(px, py, 1, 16, turn < 0.5 ? '#ffeac2' : '#dac49d')
+    if (i > 1 && i < 11) {
+      for (let j = 1; j <= 6; j++) R(px, py + 2 * j, 1, 1, '#b99e75')
+    }
+  }
+}
+
 function deskAction(R: Rect, x: number, y: number, action: OwnerAction, t: number) {
   if (action === 'guide') {
     const a = x - 35, b = y - 15
@@ -163,13 +237,13 @@ function deskAction(R: Rect, x: number, y: number, action: OwnerAction, t: numbe
       }
     }
   } else if (action === 'coffee') {
-    const sip = Math.max(0, Math.sin(t * 2))
-    const a = x - 23 + Math.round(4 * sip), b = y - 15 - Math.round(2 * sip)
-    R(x - 28, y - 10, 14, 2, '#e7e9da')
-    R(a, b, 6, 5, PAPER)
-    R(a + 1, b, 4, 2, '#65452f')
-    R(a + 6, b + 1, 2, 2, PAPER)
-    for (let i = 0; i < 2; i++) R(a + 1 + 3 * i, b - 2 - Math.floor((t + i * 0.7) % 1.2 * 4), 1, 2, '#fff9d5aa')
+    const page = paperTime(t)
+    if (page >= 0) newspaper(R, x - 41, y - 28, page)
+    else {
+      const lift = sip(t % 12.6)
+      R(x - 30, y - 10, 14, 2, '#e7e9da')
+      paintMug(R, x - 28 + Math.round(4 * lift), y - 16 - Math.round(2 * lift), t)
+    }
   } else {
     const a = x - 33, b = y - 20
     R(a, b, 12, 12, INK)
@@ -203,10 +277,12 @@ export function paintOwner(layer: Painted, img: HTMLCanvasElement, action: Owner
     const bob = Math.round(Math.sin(t * 14))
     R(pose.x - 14, pose.y, 30, 2, '#0a191255')
     portrait(layer, img, pose.x, pose.y + bob, pose.dir, action, t)
-    briefcase(R, pose.x+(pose.dir === 1 ? 16 : -27), pose.y - 7 - bob)
+    if (action === 'coffee') paintMug(R, pose.x + (pose.dir === 1 ? 12 : -20), pose.y - 8 + bob, t)
+    else briefcase(R, pose.x+(pose.dir === 1 ? 16 : -27), pose.y - 7 - bob)
     return
   }
-  const nod = action === 'guide' ? readingPose(t).nod : action === 'work' && t % 3.5 > 3 ? 1 : 0
+  const page = action === 'coffee' ? paperTime(t) : action === 'guide' ? t : -1
+  const nod = page >= 0 ? readingPose(page).nod : action === 'work' && t % 3.5 > 3 ? 1 : 0
   portrait(layer, img, x, y + nod, -1, action, t)
   briefcase(R, x + 3, y + 4)
   deskAction(R, x, y, action, t)

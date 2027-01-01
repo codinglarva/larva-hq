@@ -1,4 +1,5 @@
 import { ROLE_IDS, type RoleId } from '../assets/staff'
+import { collapseSignals, timeoutFor } from './liveSignals'
 import type {
   HeaderStats,
   Place,
@@ -12,7 +13,7 @@ import type {
 } from './types'
 
 /** 한 직원에게 세션이 여러 개일 때 대표로 보여줄 순서 */
-const PRIORITY: Record<Status, number> = { error: 6, waiting: 5, unknown: 4, review: 3, working: 2, done: 1, idle: 0 }
+const PRIORITY: Record<Status, number> = { error: 6, waiting: 5, review: 4, working: 3, unknown: 2, done: 1, idle: 0 }
 
 /** 사용자가 확인해야 하는 상태 */
 export const ATTENTION: Status[] = ['error', 'waiting', 'unknown']
@@ -42,14 +43,15 @@ function staffOf(list: SessionState[], idleSince: number): StaffState {
  * doneLinger(분)를 주면 완료한 세션을 그 시간 뒤에 휴식으로 넘긴다. 실시간 기록에는 세션 종료가 따로 오지 않는다.
  */
 export function snapshot(events: SessionEvent[], projects: Project[], now: number, doneLinger?: number): Snapshot {
-  const past = events.filter((e) => e.t <= now).sort((a, b) => a.t - b.t)
+  const ordered = events.filter((e) => e.t <= now).sort((a, b) => a.t - b.t)
+  const past = doneLinger === undefined ? ordered : collapseSignals(ordered)
   /** 역할별로 마지막 세션이 끝난 시각 */
   const ended: Partial<Record<RoleId, number>> = {}
   const live = Object.fromEntries(ROLE_IDS.map((id) => [id, new Map<string, SessionState>()])) as Record<
     RoleId,
     Map<string, SessionState>
   >
-  const staff = Object.fromEntries(ROLE_IDS.map((id) => [id, idleStaff(doneLinger === undefined ? 0 : DAY_START)])) as Record<RoleId, StaffState>
+  const staff = {} as Record<RoleId, StaffState>
   const members: Record<string, Set<RoleId>> = {}
   const proj: Record<string, ProjectState> = {}
   for (const p of projects) {
@@ -73,27 +75,30 @@ export function snapshot(events: SessionEvent[], projects: Project[], now: numbe
       sessions.delete(e.session)
       ended[e.role] = e.t
     }
-    else
+    else {
+      const expired = e.signal && now >= e.signal.last + timeoutFor(e.status)
       sessions.set(e.session, {
         session: e.session,
-        status: e.status,
-        since: e.t,
-        task: e.task ?? null,
+        status: expired ? 'unknown' : e.status,
+        since: e.signal?.since ?? e.t,
+        lastSignal: e.signal?.last,
+        task: expired ? '최근 신호가 없어 확인할 수 없어요.' : e.task ?? null,
         project: e.project ?? null,
         place: e.place ?? null,
       })
-    staff[e.role] = staffOf([...sessions.values()], e.t)
-  }
-  if (doneLinger !== undefined)
-    for (const id of ROLE_IDS) {
-      const all = [...live[id].values()]
-      const gone = all.filter((x) => x.status === 'done' && x.since + doneLinger <= now)
-      if (gone.length === 0) continue
-      staff[id] = staffOf(
-        all.filter((x) => !gone.includes(x)),
-        Math.max(ended[id] ?? -Infinity, ...gone.map((x) => x.since + doneLinger)),
-      )
     }
+  }
+  // 긴 다시보기에서도 같은 직원의 세션을 매 신호마다 정렬하지 않는다.
+  for (const id of ROLE_IDS) {
+    const active: SessionState[] = []
+    let idleSince = ended[id] ?? (doneLinger === undefined ? 0 : DAY_START)
+    for (const session of live[id].values()) {
+      if (doneLinger !== undefined && session.status === 'done' && session.since + doneLinger <= now) {
+        idleSince = Math.max(idleSince, session.since + doneLinger)
+      } else active.push(session)
+    }
+    staff[id] = staffOf(active, idleSince)
+  }
   for (const id in proj) proj[id].members = ROLE_IDS.filter((r) => members[id].has(r))
   return { staff, main, projects: proj, past }
 }
@@ -128,18 +133,19 @@ export interface WorkSummary {
 export function workSummary(past: SessionEvent[], now: number): Record<RoleId, WorkSummary> {
   const out = Object.fromEntries(ROLE_IDS.map((id) => [id, { count: 0, minutes: 0 }])) as Record<RoleId, WorkSummary>
   const counted = new Set<string>()
-  const open = new Map<string, { role: RoleId; since: number }>()
+  const open = new Map<string, { role: RoleId; since: number; until: number; missed: number }>()
   const close = (session: string, t: number) => {
     const o = open.get(session)
     if (!o) return
-    out[o.role].minutes += t - o.since
+    out[o.role].minutes += Math.max(0, Math.min(t, o.until) - o.since - o.missed)
     open.delete(session)
   }
   for (const e of past) {
     const key = `${e.role}:${e.session}`
     close(key, e.t)
     if (e.role && (e.status === 'working' || e.status === 'review')) {
-      open.set(key, { role: e.role, since: e.t })
+      const until = e.signal ? e.signal.last + timeoutFor(e.status) : Infinity
+      open.set(key, { role: e.role, since: e.t, until, missed: e.signal?.missed ?? 0 })
       if (!counted.has(key)) out[e.role].count++
       counted.add(key)
     }

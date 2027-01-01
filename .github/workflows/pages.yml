@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '0 23 * * *' # 한국 시각 매일 오전 8시
 
 permissions:
   contents: read
@@ -12,7 +14,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -26,6 +28,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:hooks
+      - run: python3 -B -m unittest discover -s scripts
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: 애벌레일보 발행 또는 최근 호 유지
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: python3 scripts/edition.py --pages-url "$PAGES_URL"
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

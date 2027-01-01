@@ -4,18 +4,47 @@
 // Codex와 Claude Code의 훅이 stdin으로 주는 JSON을 읽는다. 프롬프트, 경로, 파일 이름은 보내지 않는다.
 // 프로젝트는 project.mjs가 내 기기에서 가려 익명 ID나 "비공개 프로젝트"로만 보낸다.
 // 어떤 경우에도 출력 없이 0으로 끝나 에이전트 세션을 막지 않는다.
-import { createHash, createHmac } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 const ROLES = ['analyst', 'architect', 'designer', 'implementer', 'verifier', 'reviewer']
 const REVIEWING = ['verifier', 'reviewer']
+const REFRESH_MS = 3 * 60_000
 const HOME = process.env.LARVA_HQ_HOME || path.join(os.homedir(), '.config', 'larva-hq')
 
-/** 부모 세션 ID와 에이전트 ID의 해시. 같은 역할을 동시에 여러 번 불러도 따로 센다. */
+/** 같은 에이전트의 로컬 상태 파일을 찾는 키. */
 function sessionHash(event) {
   return createHash('sha256').update(`${event.session_id ?? ''}:${event.agent_id}`).digest('hex').slice(0, 32)
+}
+
+/** 병렬 도구가 끝나도 한 번만 갱신하고, 종료된 호출의 파일은 다시 만들지 않는다. */
+function claimRefresh(waiting) {
+  const file = waiting + '.project'
+  const due = () => {
+    const saved = fs.statSync(file, { throwIfNoEntry: false })
+    return saved && (fs.existsSync(waiting) || Date.now() - saved.mtimeMs >= REFRESH_MS)
+  }
+  if (!due()) return false
+  const lock = file + '.lock'
+  try {
+    fs.writeFileSync(lock, '', { flag: 'wx', mode: 0o600 })
+  } catch {
+    // 이전 훅이 강제로 종료됐다면 다음 도구 사용 때 다시 시도할 수 있게 한다.
+    const old = fs.statSync(lock, { throwIfNoEntry: false })
+    if (old && Date.now() - old.mtimeMs > 30_000) fs.rmSync(lock, { force: true })
+    return false
+  }
+  try {
+    if (!due()) return false
+    const now = new Date()
+    fs.utimesSync(file, now, now)
+    fs.rmSync(waiting, { force: true })
+    return true
+  } finally {
+    fs.rmSync(lock, { force: true })
+  }
 }
 
 /** 보낼 상태. 보낼 것이 없으면 null. waiting은 이 세션의 입력 대기 표시 파일이다. */
@@ -29,13 +58,11 @@ function statusOf(event, waiting) {
       fs.rmSync(waiting, { force: true })
       return 'done'
     case 'PermissionRequest':
-      fs.mkdirSync(path.dirname(waiting), { recursive: true })
+      if (!fs.existsSync(waiting + '.project')) return null
       fs.writeFileSync(waiting, '')
       return 'waiting'
     case 'PostToolUse':
-      if (!fs.existsSync(waiting)) return null
-      fs.rmSync(waiting, { force: true })
-      return active
+      return claimRefresh(waiting) ? active : null
     default:
       return null
   }
@@ -47,18 +74,41 @@ function statusOf(event, waiting) {
  */
 function settled(file, now, event) {
   let found = now
+  // 종료 후 같은 에이전트를 다시 불러도 앞선 호출의 지연 신호와 섞이지 않게 한다.
+  let call = event === 'SubagentStart' ? randomBytes(16).toString('hex') : undefined
+  let movedToCompany = false
   try {
     const kept = event === 'SubagentStart' ? null : JSON.parse(fs.readFileSync(file, 'utf8'))
     const fine = kept?.project == null || kept.project === '비공개 프로젝트' || /^(gh|gl|lo)1_[0-9a-f]{32}$/.test(kept.project)
-    if (now.kind !== 'company' && typeof kept?.kind === 'string' && fine) found = { kind: kept.kind, project: kept.project ?? null, reason: kept.reason }
-  } catch {}
+    const valid = typeof kept?.kind === 'string' && fine
+    if (valid && typeof kept.call === 'string' && /^[0-9a-f]{32}$/.test(kept.call)) call = kept.call
+    if (event !== 'SubagentStart' && !valid) return null
+    movedToCompany = valid && kept.project && kept.kind !== 'company' && now.kind === 'company'
+    if (valid && !movedToCompany) found = { kind: kept.kind, project: kept.project ?? null, reason: kept.reason }
+  } catch {
+    return null
+  }
+  found = { ...found, call }
   try {
     if (event === 'SubagentStop') fs.rmSync(file, { force: true })
-    else {
+    else if (event === 'PostToolUse') {
+      // 시각은 claimRefresh에서 기록했다. 회사 폴더로 옮긴 경우에만 내용을 바꾼다.
+      if (movedToCompany) {
+        const fd = fs.openSync(file, 'r+')
+        try {
+          fs.ftruncateSync(fd)
+          fs.writeFileSync(fd, JSON.stringify(found))
+        } finally {
+          fs.closeSync(fd)
+        }
+      }
+    } else {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, JSON.stringify(found), { mode: 0o600 })
     }
-  } catch {}
+  } catch {
+    if (event === 'SubagentStart') return null
+  }
   return found
 }
 
@@ -133,10 +183,12 @@ async function main() {
     // 함께 설치되는 파일이 없어도 조용히 끝나도록 여기서 불러온다
     const { classify } = await import('./project.mjs')
     const found = settled(path.join(HOME, 'state', `${session}.project`), classify(event.cwd, config), event.hook_event_name)
+    if (!found) return
     // 진단 기록에는 분류 이름과 제외 사유만 남긴다. ID, 경로, 원격 주소는 적지 않는다.
     note({ project: { at, kind: found.kind, reason: found.reason ?? null } })
     if (!found.project) return
-    const res = await send(config, { session, role: event.agent_type, status, project: found.project })
+    // 이미 시작된 구버전 호출에는 처음 전송한 세션 해시를 유지한다.
+    const res = await send(config, { session: found.call ?? session, role: event.agent_type, status, project: found.project })
     note({ sent: { ...sent, result: res.status } })
   } catch (error) {
     note({ sent: { ...sent, result: String(error?.name ?? 'error') } })

@@ -2,6 +2,7 @@ import { SPRITE_H, SPRITE_W, STAFF } from '../assets/staff'
 import type { Status } from '../domain/types'
 import type { Actor } from './actors'
 import { workFrame } from './deskWork'
+import { sip } from './paintBreak'
 import type { Rect } from './painter'
 
 export const LARVA_W = SPRITE_W + 2
@@ -69,6 +70,7 @@ export function paintLarva(
     const breath = Math.sin(time * (sleepy ? 1.1 : 1.6))
     if (breath > 0.3) back = -1
     if (sleepy && breath < -0.7) head = 1
+    if (id === 'analyst' && a.place === 'lounge' && sip(t) > 0.8) head = -1
   }
 
   band(0, 8, tail, shift)
@@ -151,12 +153,16 @@ export function paintBubble(R: Rect, a: Actor, status: Status, t: number, idx: n
     const talking = !a.moving && a.place === 'meeting' && status === 'working' && speaking(localTime(t, idx))
     bubble(R, x + a.dir * dx, y + dy, talking ? 'talk' : status, age)
   } else if (sleepy) {
-    const k = (t * 0.8) % 1
-    const zx = x + a.dir * 14
-    R(zx, y - 28 - k * 8, 3, 1, '#F1E6C8'); R(zx + 1, y - 27 - k * 8, 1, 1, '#F1E6C8'); R(zx, y - 26 - k * 8, 3, 1, '#F1E6C8')
-    const k2 = (t * 0.8 + 0.5) % 1
-    const z2 = x + a.dir * 19
-    R(z2, y - 31 - k2 * 8, 2, 1, '#F1E6C8aa'); R(z2, y - 30 - k2 * 8, 2, 1, '#F1E6C8aa')
+    for (let i = 0; i < 2; i++) {
+      const k = (t * 0.5 + i * 0.5) % 1
+      const zx = x + a.dir * (11 + Math.round(k * 8))
+      const zy = y - 26 - Math.round(k * 15)
+      const color = k < 0.7 ? '#fff6d9' : '#fff6d999'
+      for (const [dx, dy, w] of [[0, 0, 4], [2, 1, 1], [1, 2, 1], [0, 3, 4]]) {
+        R(zx + dx, zy + dy + 1, w, 1, '#27314d99')
+        R(zx + dx, zy + dy, w, 1, color)
+      }
+    }
   }
 }
 
@@ -165,7 +171,7 @@ export function paintAmbient(R: Rect, t: number, clock: number): void {
   const m = 9 * 60 + clock
   const ha = (m / 720) * 2 * Math.PI
   const ma = ((m % 60) / 60) * 2 * Math.PI
-  for (const [x, y] of [[451, 19], [613, 21]]) {
+  for (const [x, y] of [[451, 19], [613, 21], [610, 153]]) {
     for (let i = 1; i <= 4; i++) R(x + Math.round(Math.sin(ma) * i), y - Math.round(Math.cos(ma) * i), 1, 1, '#16251D')
     for (let i = 1; i <= 2; i++) R(x + Math.round(Math.sin(ha) * i), y - Math.round(Math.cos(ha) * i), 1, 1, '#B3312F')
     R(x, y, 1, 1, '#16251D')

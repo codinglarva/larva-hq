@@ -4,9 +4,14 @@ import type { Snapshot, Status } from './types'
 const ORDER = ['error', 'input', 'done', 'retry', 'review', 'keys'] as const
 export type Cue = (typeof ORDER)[number]
 
+export function cueAllowed(cue: Cue, focus: boolean): boolean {
+  return !focus || cue === 'input' || cue === 'error'
+}
+
 function transition(from: Status, to: Status): Cue | undefined {
   if (from === to) return
   if (to === 'working' || to === 'review') {
+    if (from === 'unknown') return
     if (from === 'error') return 'retry'
     if (from === 'waiting') return 'keys'
     return to === 'review' ? 'review' : 'keys'

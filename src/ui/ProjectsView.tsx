@@ -86,7 +86,11 @@ export function ProjectsView({ snap, projects, link, initialProject, onHistory, 
   const [selected, setSelected] = useState(initialProject)
   const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 970px)').matches)
   const cards = useMemo(() => projectCards(snap, projects), [snap, projects])
-  const visible = cards.filter((card) => group === '전체' || (group === '대기 중') === (card.status === 'idle'))
+  const visible = cards.filter(({ status }) => {
+    if (group === '전체') return true
+    if (group === '대기 중') return status === 'idle'
+    return status !== 'idle' && status !== 'unknown'
+  })
   // 상세를 읽는 중 상태가 바뀌어도 열린 창은 사용자가 닫을 때까지 유지한다.
   const current = (compact ? cards : visible).find((p) => p.id === selected)
   const detail = current ?? visible[0]

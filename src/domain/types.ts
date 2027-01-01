@@ -17,6 +17,8 @@ export interface SessionEvent {
   role: RoleId | null
   /** idle은 그 세션이 끝났거나 쉬고 있음을 뜻한다 */
   status: Status
+  /** 실시간 화면에서만 사용. 최근 신호, 연속된 상태의 시작, 확인 불가 구간의 누적 분. */
+  signal?: { last: number; since: number; missed: number }
   project?: string
   task?: string
   /** 회의처럼 상태와 별개로 자리가 정해질 때만 쓴다 */
@@ -35,6 +37,7 @@ export interface SessionState {
   session: string
   status: Status
   since: number
+  lastSignal?: number
   task: string | null
   project: string | null
   place: 'meeting' | null

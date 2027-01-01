@@ -80,7 +80,7 @@ function raw(input, home, script = REPORT) {
   })
 }
 
-test('한 역할의 흐름에서 역할, 상태, 익명 프로젝트 ID, 해시만 보낸다', async () => {
+test('한 역할의 흐름에서 역할, 상태, 익명 프로젝트 ID, 호출 ID만 보낸다', async () => {
   const { work, config, hook } = setup()
   repo(work, 'https://token:x-oauth@github.com/Secret-Corp/Secret-Client-App.git')
   const got = await withServer(async (url) => {
@@ -99,6 +99,24 @@ test('한 역할의 흐름에서 역할, 상태, 익명 프로젝트 ID, 해시�
     assert.ok(!/secret|token|oauth|github/i.test(JSON.stringify(body)))
   }
   assert.equal(new Set(got.map((one) => one.body.project)).size, 1)
+  assert.equal(new Set(got.map((one) => one.body.session)).size, 1)
+})
+
+test('같은 에이전트를 다시 호출하면 새 ID를 쓰고 뒤늦은 도구 사용과 중복 종료는 버린다', async () => {
+  const { config, hook } = setup()
+  const got = await withServer(async (url) => {
+    config(url)
+    for (let i = 0; i < 2; i++) {
+      for (const name of ['SubagentStart', 'SubagentStop', 'PostToolUse', 'PermissionRequest', 'SubagentStop']) {
+        await hook({ hook_event_name: name })
+      }
+    }
+  })
+  assert.deepEqual(got.map((one) => one.body.status), ['working', 'done', 'working', 'done'])
+  const ids = got.map((one) => one.body.session)
+  assert.equal(ids[0], ids[1])
+  assert.equal(ids[2], ids[3])
+  assert.notEqual(ids[0], ids[2])
 })
 
 test('작업 도중 원격을 연결해도 한 세션은 처음 정한 프로젝트로 완료까지 보낸다', async () => {
@@ -336,6 +354,64 @@ test('검수 역할은 review로 보내고, 같은 역할을 병렬로 부르면
   assert.notEqual(first.session, second.session)
 })
 
+test('도구 사용은 기존 호출에서 3분마다 한 번만 활동을 갱신하고 종료 뒤에는 보내지 않는다', async () => {
+  const { home, config, hook } = setup()
+  const state = path.join(home, 'state')
+  const use = () => hook({ hook_event_name: 'PostToolUse', agent_type: 'verifier' })
+  const got = await withServer(async (url) => {
+    config(url)
+    await use()
+    await hook({ hook_event_name: 'SubagentStart', agent_type: 'verifier' })
+    const file = path.join(state, fs.readdirSync(state).find((s) => s.endsWith('.project')))
+    // 시계를 기다리는 대신 마지막 전송 시각만 과거로 돌린다.
+    const ago = (sec) => {
+      const time = new Date(Date.now() - sec * 1000)
+      fs.utimesSync(file, time, time)
+      return fs.statSync(file).mtimeMs
+    }
+    const recent = ago(120)
+    await use()
+    assert.equal(fs.statSync(file).mtimeMs, recent)
+    ago(181)
+    await Promise.all([use(), use(), use()])
+    await use()
+    await hook({ hook_event_name: 'PermissionRequest', agent_type: 'verifier' })
+    await use()
+    await hook({ hook_event_name: 'SubagentStop', agent_type: 'verifier' })
+    await use()
+    assert.deepEqual(fs.readdirSync(state), [])
+  })
+  const rows = got.map(({ body }) => body)
+  assert.deepEqual(rows.map((e) => e.status), ['review', 'review', 'waiting', 'review', 'done'])
+  assert.deepEqual(rows[1], rows[0])
+  assert.deepEqual(Object.keys(rows[1]).sort(), ['project', 'role', 'session', 'status'])
+  assert.equal(rows[1].project, '비공개 프로젝트')
+})
+
+test('활동 갱신도 최초 전송 제외와 회사 폴더 우선 규칙을 지킨다', async () => {
+  const { home, work, config, hook } = setup()
+  const corp = temp()
+  const state = path.join(home, 'state')
+  const refresh = async (cwd) => {
+    const file = path.join(state, fs.readdirSync(state).find((s) => s.endsWith('.project')))
+    fs.utimesSync(file, 1, 1)
+    await hook({ hook_event_name: 'PostToolUse', cwd })
+  }
+  const got = await withServer(async (url) => {
+    config(url, {})
+    await hook({ hook_event_name: 'SubagentStart' })
+    config(url, { personal: [work], company: [corp] })
+    await refresh(work)
+    await refresh(corp)
+    await hook({ hook_event_name: 'SubagentStop', cwd: corp })
+    await hook({ hook_event_name: 'SubagentStart' })
+    await refresh(corp)
+    await hook({ hook_event_name: 'SubagentStop' })
+  })
+  assert.deepEqual(got.map(({ body }) => [body.status, body.project.slice(0, 3)]),
+    [['working', 'lo1'], ['working', '비공개'], ['done', '비공개']])
+})
+
 test('메인 세션과 여섯 역할 밖의 에이전트는 보내지 않는다', async () => {
   const { config, hook } = setup()
   const got = await withServer(async (url) => {
@@ -459,7 +535,8 @@ test('진단 기록은 역할 이름, 상태, 분류 이름만 내 기기에 남
   // 보내지 않은 호출은 사유만 남기고 서버에 닿지 않는다
   const quiet = await withServer(async (url) => {
     config(url, {})
-    await hook({ hook_event_name: 'SubagentStart' })
+    // 위에서 시작한 호출과 구분해야 전송 제외 분류가 섞이지 않는다.
+    await hook({ hook_event_name: 'SubagentStart', agent_id: 'excluded' })
   })
   assert.deepEqual(quiet, [])
   assert.deepEqual([last().project.kind, last().project.reason], ['skip', 'outside'])

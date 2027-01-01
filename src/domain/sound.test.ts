@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { snapshot } from './derive'
-import { statusCue, type SoundFrame } from './sound'
+import { cueAllowed, statusCue, type SoundFrame } from './sound'
 import type { Status } from './types'
 
 function frame(status: Status, options: Partial<SoundFrame> = {}): SoundFrame {
@@ -29,4 +29,17 @@ it('동시에 바뀐 직원 중 오류를 먼저 알린다', () => {
   after.staff.implementer.status = 'error'
   after.staff.verifier.status = 'done'
   expect(statusCue(frame('working'), after)).toBe('error')
+})
+
+it('집중 모드에서는 입력 요청과 오류만 울리며 해제하면 모든 알림이 돌아온다', () => {
+  const cues = ['keys', 'review', 'input', 'done', 'error', 'retry'] as const
+  expect(cues.filter((cue) => cueAllowed(cue, true))).toEqual(['input', 'error'])
+  expect(cues.filter((cue) => cueAllowed(cue, false))).toEqual(cues)
+})
+
+it('다시보기 동안 받은 알림을 사옥 복귀 시 재생하지 않는다', () => {
+  const replay = frame('working', { active: false })
+  expect(statusCue(frame('waiting'), replay)).toBeUndefined()
+  expect(statusCue(replay, frame('error'))).toBeUndefined()
+  expect(statusCue(frame('error'), frame('waiting'))).toBe('input')
 })

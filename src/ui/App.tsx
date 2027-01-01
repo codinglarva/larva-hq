@@ -5,7 +5,11 @@ import { DONE_LINGER } from '../data/live'
 import { mockFeed } from '../data/mockFeed'
 import { demoSource, type Link, type LiveFeed, type OfficeSource } from '../data/source'
 import { supabaseFeed } from '../data/supabaseFeed'
-import { formatClock, snapshot } from '../domain/derive'
+import { ownerAt } from '../data/owner'
+import { ReturnCard, RoomMenu, useReturn, type Room } from './FrontDesk'
+import { Newspaper, useEdition } from './Newspaper'
+import { ReplayButtons, Scenes, useReplay } from './Replay'
+import { attentionRoles, formatClock, snapshot } from '../domain/derive'
 import type { OwnerAction } from '../office/paintOwner'
 import { Icon, SkyIcon } from './Icon'
 import { OwnerPreview } from './OwnerPreview'
@@ -15,6 +19,7 @@ import { ProjectsView } from './ProjectsView'
 import { SidePanel } from './SidePanel'
 import { StaffDetail } from './StaffDetail'
 import { SoundSettings } from './SoundSettings'
+import { tabTitle } from './tabTitle'
 import { useLive, type Live } from './useLive'
 import './pages.css'
 import { usePlayback, type Playback } from './usePlayback'
@@ -80,15 +85,37 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
   const link = live?.link
   const projects = source.projects
   const snap = useMemo(() => snapshot(source.events, projects, play.now, link ? DONE_LINGER : undefined), [source, projects, play.now, link])
-  const [page, setPage] = useState<{ view: View; role?: RoleId; project?: string; key: number }>({ view: 'office', key: 0 })
+  const title = tabTitle(snap.staff, link)
+  useEffect(() => {
+    const original = document.title
+    return () => { document.title = original }
+  }, [])
+  useEffect(() => { document.title = title }, [title])
+
+  const [page, setPage] = useState<{ view: View; role?: RoleId; project?: string; guide?: boolean; key: number }>({ view: 'office', key: 0 })
   const { view } = page
   const [selected, setSelected] = useState<RoleId | null>(null)
   const [highlight, setHighlight] = useState<RoleId | null>(null)
   const [expanded, setExpanded] = useState(false)
   // 같은 동작을 다시 눌러도 데모 애니메이션은 처음부터 재생한다.
   const [preview, setPreview] = useState<{ action: OwnerAction }>({ action: 'work' })
-  const night = play.now < -180 || play.now >= 570
-  const navigate = (next: View, target: { role?: RoleId; project?: string } = {}) => {
+  const [overlay, setOverlay] = useState<'menu' | 'paper' | null>(null)
+  const edition = useEdition(overlay === 'paper')
+  const visit = useReturn(link === 'open', live?.base)
+  const controls = useReplay(live)
+  const replay = controls.player
+  const clock = replay?.t ?? play.now
+  const night = clock < -180 || clock >= 570
+  // 탭 제목과 실시간 수신은 계속 유지하고, 캔버스와 직원 상세에만 과거 상태를 그린다.
+  const displayed = useMemo(() => replay
+    ? snapshot(replay.reel.events, projects, replay.t, DONE_LINGER)
+    : snap, [replay, projects, snap])
+  const owner = replay ? ownerAt(replay.reel.owner, replay.reel.base + replay.t * 60_000) : live?.owner
+  const urgent = attentionRoles(snap).find(id => snap.staff[id].status !== 'unknown')
+  const hasHistory = !!live && (snap.past.length > 0 || live.ownerSignals.length > 0)
+  const navigate = (next: View, target: { role?: RoleId; project?: string; guide?: boolean } = {}) => {
+    controls.close()
+    setOverlay(null)
     setSelected(null)
     setHighlight(null)
     setExpanded(false)
@@ -96,14 +123,29 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
     setPage((prev) => ({ view: next, ...target, key: prev.key + 1 }))
   }
 
+  const openReplay = () => {
+    navigate('office')
+    controls.open()
+  }
+  const room: Room = {
+    unread: edition.unread, hasHistory,
+    urgent: urgent ? (snap.staff[urgent].status === 'error' ? 'error' : 'waiting') : undefined,
+    act(action) {
+      setOverlay(null)
+      if (action === 'alert' && urgent) setSelected(urgent)
+      else if (action === 'guide') navigate('log', { guide: true })
+      else if (action === 'replay' && hasHistory) openReplay()
+      else setOverlay(action === 'paper' ? 'paper' : 'menu')
+    },
+  }
   useEffect(() => {
-    if (!expanded) return
+    if (!expanded || overlay) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !selected && !document.querySelector('#sound-panel:popover-open')) setExpanded(false)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [expanded, selected])
+  }, [expanded, selected, overlay])
 
   return (
     <div className="flex h-dvh flex-col">
@@ -125,18 +167,19 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
           ))}
         </nav>
         <div className="hq-meta">
-          {link ? (
+          {replay ? <span className="hq-link text-wood">다시보기</span> : link ? (
             <span role="status" className="hq-link" style={{ color: LINK_META[link].color }}>
               <i aria-hidden="true" />{LINK_META[link].label}
             </span>
           ) : <span className="hq-link text-wood">데모</span>}
-          <time title="한국 시각"><SkyIcon night={night} />{formatClock(play.now)}</time>
+          <time title="한국 시각"><SkyIcon night={night} />{formatClock(clock)}</time>
         </div>
       </header>
       <SoundSettings
         staff={snap.staff}
         period={live?.base ?? play.jump}
-        active={live ? link === 'open' : play.playing}
+        active={live ? link === 'open' && !replay : play.playing}
+        replay={!!replay}
         expanded={expanded}
         office={view === 'office'}
       />
@@ -171,6 +214,8 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
           projects={projects}
           key={page.key}
           initialWho={page.role}
+          guide={page.guide}
+          onReplay={hasHistory ? openReplay : undefined}
           initialProject={page.project}
           live={live}
           loadHistory={loadHistory}
@@ -180,21 +225,41 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
       )}
       {/* 다른 탭에서는 사옥의 상태만 갱신하고 장면은 다시 그리지 않는다. */}
       <main className="hq-office" hidden={view !== 'office'} data-expanded={expanded}>
-        <OfficeView
-          visible={view === 'office'}
-          snap={snap}
-          owner={live?.owner}
-          preview={source.demo ? preview : undefined}
-          now={play.now}
-          jump={play.jump}
-          speed={play.speed}
-          playing={play.playing}
-          reducedMotion={reducedMotion}
-          highlight={selected ?? highlight}
-          onHighlight={setHighlight}
-          onSelect={setSelected}
-        />
-        {!expanded && (
+        <div className="stage-column">
+          <OfficeView
+            visible={view === 'office' && overlay !== 'paper'}
+            room={live && !replay ? room : undefined}
+            snap={displayed}
+            owner={owner}
+            preview={source.demo ? preview : undefined}
+            now={clock}
+            jump={replay ? -replay.jump : play.jump}
+            speed={replay?.speed ?? play.speed}
+            playing={replay?.playing ?? play.playing}
+            reducedMotion={reducedMotion}
+            highlight={selected ?? highlight}
+            onHighlight={setHighlight}
+            onSelect={setSelected}
+          />
+          {replay ? <ReplayButtons controls={controls} /> : live && !expanded && (
+            <>
+              <ReturnCard visit={visit} live={live} snap={snap} onSelect={setSelected} />
+              <div className="desk-shortcuts">
+                <button type="button" onClick={() => room.act('menu')}><Icon name="crown" size={17} />사장실</button>
+                <i />
+                <button type="button" onClick={openReplay} disabled={!hasHistory}
+                  title={hasHistory ? '오늘의 사옥을 다시 재생합니다' : '오늘 받은 근무 신호가 없습니다'}>
+                  <Icon name="reset" size={16} />오늘 다시보기
+                </button>
+                <i />
+                <button type="button" onClick={() => room.act('paper')}>
+                  <Icon name="log" size={17} />애벌레일보{room.unread && <em>새 호</em>}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+        {!expanded && (replay ? <Scenes controls={controls} /> :
           <SidePanel
             snap={snap}
             link={link}
@@ -206,11 +271,14 @@ function Shell({ source, play, live, loadHistory }: { source: OfficeSource; play
           />
         )}
       </main>
+      {overlay === 'menu' && <RoomMenu room={room} onClose={() => setOverlay(null)} />}
+      {overlay === 'paper' && <Newspaper edition={edition} still={reducedMotion} onClose={() => setOverlay(null)} />}
       {selected && (
         <StaffDetail
           id={selected}
-          snap={snap}
-          now={play.now}
+          live={!!live}
+          snap={displayed}
+          now={clock}
           projects={projects}
           onClose={() => setSelected(null)}
           onHistory={() => navigate('log', { role: selected })}

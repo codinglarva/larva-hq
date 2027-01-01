@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defaultMix, loadMix, saveMix } from './soundPreferences'
 
-const enabled = { track: 1, music: true, effects: true, musicVolume: 24, effectsVolume: 100 }
+const oldMix = { track: 1, music: true, effects: true, musicVolume: 24, effectsVolume: 100 }
+const enabled = { ...oldMix, focus: true }
 
 beforeEach(() => {
   const store = new Map<string, string>()
@@ -13,12 +14,17 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals() })
 
 it('처음에는 꺼져 있고 마지막 곡과 두 음량을 껐다 켜도 기억한다', () => {
-  expect(loadMix()).toEqual({ track: 0, music: false, effects: false, musicVolume: 42, effectsVolume: 75 })
+  expect(loadMix()).toEqual({ track: 0, music: false, effects: false, focus: false, musicVolume: 42, effectsVolume: 75 })
   saveMix(enabled)
   expect(loadMix()).toEqual(enabled)
   const muted = { ...enabled, music: false, effects: false }
   saveMix(muted)
   expect(loadMix()).toEqual(muted)
+})
+
+it('집중 모드를 추가하기 전의 곡, 음량과 재생 여부를 보존한다', () => {
+  localStorage.setItem('larva-hq:sound:v1', JSON.stringify(oldMix))
+  expect(loadMix()).toEqual({ ...oldMix, focus: false })
 })
 
 it('음량 0인 채널만 끄고 0을 보존한다', () => {

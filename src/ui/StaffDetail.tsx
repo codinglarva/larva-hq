@@ -37,6 +37,7 @@ const DESK_ITEMS: Record<RoleId, string> = {
 
 interface DetailProps {
   id: RoleId
+  live: boolean
   snap: Snapshot
   now: number
   projects: Project[]
@@ -44,7 +45,7 @@ interface DetailProps {
   onHistory: () => void
 }
 
-export function StaffDetail({ snap, now, projects, id, onClose, onHistory }: DetailProps) {
+export function StaffDetail({ snap, now, projects, id, live, onClose, onHistory }: DetailProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = dialog.current!
@@ -98,23 +99,33 @@ export function StaffDetail({ snap, now, projects, id, onClose, onHistory }: Det
               </div>
             )}
           </dd>
-          <dt className="text-sub">{st.status === 'idle' ? '대기 시간' : '실행 시간'}</dt>
-          <dd className="tabular-nums">
-            {formatDuration(now - st.since)} <span className="text-dim">· {formatClock(st.since)}부터</span>
-          </dd>
+          {st.status !== 'unknown' && (
+            <>
+              <dt className="text-sub">{st.status === 'idle' || st.status === 'waiting' ? '대기 시간' : '상태 유지'}</dt>
+              <dd className="tabular-nums">
+                {formatDuration(now - st.since)} <span className="text-dim">· {formatClock(st.since)}부터</span>
+              </dd>
+            </>
+          )}
+          {st.lastSignal != null && (
+            <>
+              <dt className="text-sub">마지막 신호</dt>
+              <dd className="tabular-nums">{formatClock(st.lastSignal)} · {now - st.lastSignal < 1 ? '방금' : formatDuration(now - st.lastSignal) + ' 전'}</dd>
+            </>
+          )}
           <dt className="text-sub">위치</dt>
           <dd>{PLACE_LABEL[placeOf(st)]}</dd>
           <dt className="text-sub">책상 소품</dt>
           <dd>{DESK_ITEMS[id]}</dd>
           <dt className="text-sub">오늘 누적</dt>
-          <dd className="tabular-nums">{summary.count ? `세션 ${summary.count}개 · ${formatDuration(summary.minutes)}` : '없음'}</dd>
+          <dd className="tabular-nums">{summary.count ? `세션 ${summary.count}개 · ${formatDuration(summary.minutes)}${live ? ' (추정)' : ''}` : '없음'}</dd>
         </dl>
       </div>
       {st.sessions.length > 1 && (
         <div className={SECTION}>
-          <h3 className={HEADING}>진행 중인 세션 {st.sessions.length}개</h3>
+          <h3 className={HEADING}>세션 현황 {st.sessions.length}개</h3>
           <Timeline
-            items={st.sessions.map((x) => ({ key: x.session, time: x.since, status: x.status, project: projectName(x.project), task: x.task ?? '작업 내용 없음' }))}
+            items={st.sessions.map((x) => ({ key: x.session, time: x.lastSignal ?? x.since, status: x.status, project: projectName(x.project), task: x.task ?? '작업 내용 없음' }))}
           />
         </div>
       )}

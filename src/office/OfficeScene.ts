@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Texture, type Ticker } from 'pixi.js'
-import { BOARD_RECT, OFFICE_H, OFFICE_W, OWNER_SEAT, PARTITION_SPANS, PARTITION_X, SPOTS } from '../assets/layout'
+import { BOARD_RECT, OFFICE_H, OFFICE_W, PARTITION_SPANS, PARTITION_X, SPOTS } from '../assets/layout'
 import ownerSprite from '../assets/sprites/owner.svg'
 import { SPRITE_H, SPRITE_W, STAFF, type RoleId } from '../assets/staff'
 import { placeOf } from '../domain/derive'
@@ -8,7 +8,9 @@ import { OWNER_WINDOW, WINDOW_XS, WINDOW_Y, daylight, paintSky } from './dayligh
 import { WALK_SPEED, createActor, retarget, stepActor, type Actor } from './actors'
 import { LARVA_H, LARVA_W, paintAmbient, paintBubble, paintLarva } from './paintActors'
 import { paintBackground, paintOfficeDetails } from './paintBackground'
+import { paintBreak } from './paintBreak'
 import { paintDesk, paintReviewBench } from './paintFurniture'
+import { paintNight, paintNightDetails } from './paintNight'
 import { paintOwner, type OwnerAction } from './paintOwner'
 import { createGlow, createPainted, type Painted } from './painter'
 
@@ -86,7 +88,7 @@ export class OfficeScene {
   clock = 0
   /** 창밖과 조명에 쓰는 하루 중 시각(자정부터 센 분) */
   minuteOfDay = 9 * 60
-  /** 직원의 이동과 몸짓을 멈춘다. 사장님 동작 미리보기는 별도로 재생한다. */
+  /** 직원의 이동과 몸짓, 사장님 동작과 실내 연출을 함께 멈춘다. */
   paused = false
   /** true면 움직임을 멈추고 이동은 바로 배치한다 */
   reducedMotion = false
@@ -95,24 +97,27 @@ export class OfficeScene {
   private t = 0
   private bubbleStart: Partial<Record<RoleId, number>> = {}
   private ownerImage!: HTMLCanvasElement
-  private ownerAction: OwnerAction = 'work'
-  private ownerElapsed = 0
-  private world = new Container()
-  private light = new Container()
+  private ownerAction: OwnerAction = 'leave'
+  private ownerElapsed = Infinity
+  private furniture = new Container()
+  private cast = new Container()
   private larvae = {} as Record<RoleId, Larva>
   private desks = {} as Record<RoleId, Layer>
   private deskGlow = {} as Record<RoleId, Sprite>
-  private deskLamps: Sprite[] = []
   private bench = layer(39, 119, 375, 224)
   private fx = layer(OFFICE_W, OFFICE_H)
   private sky = layer(OWNER_WINDOW.x + OWNER_WINDOW.w - WINDOW_XS[0], 26, WINDOW_XS[0], WINDOW_Y)
   private dim = new Sprite(Texture.WHITE)
+  private nightTone = layer(OFFICE_W, OFFICE_H)
+  private nightLights = layer(OFFICE_W, OFFICE_H)
+  private toneSprite = new Sprite(this.nightTone.texture)
+  private lightSprite = new Sprite(this.nightLights.texture)
+  private dusk = new Sprite(Texture.WHITE)
+  private ceiling = new Graphics()
   private beams = new Graphics()
   private beamKey = -1
-  private warmGlows: Sprite[] = []
   private boardGlow!: Sprite
   private glowTextures = new Map<string, Texture>()
-  private reviewGlow!: Sprite
 
   async init(): Promise<void> {
     await this.app.init({
@@ -129,10 +134,8 @@ export class OfficeScene {
 
     const bg = createPainted(OFFICE_W, OFFICE_H)
     paintBackground(bg.R)
-    this.world.sortableChildren = true
-    const skySprite = new Sprite(this.sky.texture)
-    skySprite.position.set(WINDOW_XS[0], WINDOW_Y)
-    this.app.stage.addChild(new Sprite(pixelTexture(bg.canvas)), skySprite, this.world, new Sprite(this.fx.texture))
+    this.cast.sortableChildren = true
+    this.app.stage.addChild(new Sprite(pixelTexture(bg.canvas)), this.furniture)
 
     STAFF.forEach((s, i) => {
       const spot = SPOTS[s.id].desk
@@ -140,7 +143,6 @@ export class OfficeScene {
       const desk = layer(DESK_W, DESK_H, dx - DESK_OX, spot.y - DESK_OY)
       const deskSprite = new Sprite(desk.texture)
       deskSprite.position.set(dx - DESK_OX, spot.y - DESK_OY)
-      deskSprite.zIndex = spot.y - 1
       this.desks[s.id] = desk
 
       const canvas = document.createElement('canvas')
@@ -155,7 +157,8 @@ export class OfficeScene {
       body.position.set(-18, -25)
       node.addChild(shadow, body)
       this.larvae[s.id] = { node, ctx, texture, img: sprites[i], key: '' }
-      this.world.addChild(deskSprite, node)
+      this.furniture.addChild(deskSprite)
+      this.cast.addChild(node)
 
       const glow = new Sprite(Texture.WHITE)
       glow.anchor.set(0.5)
@@ -166,56 +169,46 @@ export class OfficeScene {
 
     const benchSprite = new Sprite(this.bench.texture)
     benchSprite.position.set(375, 224)
-    benchSprite.zIndex = 254
-    this.world.addChild(benchSprite)
+    this.furniture.addChild(benchSprite)
 
     // 칸막이는 낮은 가림막이라, 그 뒤(위쪽)를 걷는 직원 앞에 그린다
     for (const [y, h] of PARTITION_SPANS) {
       const wall = new Graphics().rect(PARTITION_X - 1, y, 2, h).fill('#5d4027').rect(PARTITION_X - 1, y, 1, h).fill('#8A6240')
+      wall.alpha = 0.55
       wall.zIndex = y + h
-      this.world.addChild(wall)
+      this.cast.addChild(wall)
     }
 
     this.buildLighting()
     this.app.ticker.add(this.frame)
   }
 
-  /** 전체를 살짝 어둡게 누른 뒤 조명 번짐을 더한다. 전등갓은 조명 위에 선명하게 남긴다. */
+  /** 실내에만 색조를 입히고 창밖, 직원과 상태 기호는 밝게 유지한다. */
   private buildLighting(): void {
-    const dim = this.dim
-    dim.setSize(OFFICE_W, OFFICE_H)
-    dim.blendMode = 'multiply'
+    this.dim.setSize(OFFICE_W, OFFICE_H)
+    this.dusk.setSize(OFFICE_W, OFFICE_H)
+    this.dusk.tint = '#101748'
+    this.dim.blendMode = this.toneSprite.blendMode = 'multiply'
+    this.lightSprite.blendMode = 'screen'
     this.beams.blendMode = 'add'
-    const glow = (x: number, y: number, r: number, color: string) => {
-      const s = new Sprite(Texture.from(createGlow(r, color)))
-      s.anchor.set(0.5)
-      s.position.set(x, y)
-      s.blendMode = 'add'
-      return s
-    }
-    this.light.addChild(dim, this.beams)
-    this.deskLamps = LAMPS.slice(0, 3).map((x) => glow(x, 96, 70, '#ffcf8a3a'))
-    this.warmGlows = [
-      glow(21, 236, 45, '#ffcf8a48'), glow(116, 294, 88, '#ffcf8a36'),
-      glow(394, 135, 78, '#ffcf8a44'), glow(254, 271, 60, '#ffcf8a36'),
-      glow(563, 287, 94, '#ffcf8a36'), glow(609, 230, 39, '#ffcf8a48'),
-      glow(OWNER_SEAT.x, OWNER_SEAT.y - 10, 60, '#ffcf8a36'),
-    ]
-    this.light.addChild(glow(OWNER_SEAT.x - 52, OWNER_SEAT.y - 15, 31, '#ffcf7a4a'))
-    this.light.addChild(...this.deskLamps, ...this.warmGlows)
-    this.reviewGlow = glow(395, 285, 70, '#fff0b84a')
-    this.boardGlow = glow(382, 24, 50, '#aded8426')
-    this.light.addChild(this.reviewGlow, this.boardGlow)
-    for (const s of STAFF) this.light.addChild(this.deskGlow[s.id])
+    const skySprite = new Sprite(this.sky.texture)
+    skySprite.position.set(WINDOW_XS[0], WINDOW_Y)
+    this.boardGlow = new Sprite(Texture.from(createGlow(50, '#aded8426')))
+    this.boardGlow.anchor.set(0.5)
+    this.boardGlow.position.set(382, 24)
+    this.boardGlow.blendMode = 'add'
+    const stage = this.app.stage
+    stage.addChild(this.dim, this.toneSprite, this.dusk, skySprite, this.beams, this.lightSprite, this.boardGlow)
+    for (const s of STAFF) stage.addChild(this.deskGlow[s.id])
 
-    const lamps = new Graphics()
+    const lamps = this.ceiling
     for (const x of LAMPS) {
       lamps.rect(x, 0, 1, 10).fill('#0A1912')
       lamps.rect(x - 4, 10, 9, 3).fill('#2B4C39')
       lamps.rect(x - 5, 13, 11, 2).fill('#3F7353')
       lamps.rect(x - 2, 15, 5, 1).fill('#FFE9B0')
     }
-    this.app.stage.addChild(this.light, lamps)
+    stage.addChild(lamps, this.cast, new Sprite(this.fx.texture))
   }
 
   /**
@@ -241,10 +234,10 @@ export class OfficeScene {
   }
 
   /** 창밖 풍경, 실내 밝기, 창으로 드는 빛, 전등 세기를 시각에 맞춘다. */
-  private paintDaylight(t: number, reviewing: boolean): void {
+  private paintDaylight(t: number, desks: RoleId[], meeting: boolean, reviewing: boolean): void {
     const minute = this.minuteOfDay
     const d = daylight(minute)
-    const skyKey = `${Math.floor(minute)}:${Math.floor(t * 2)}`
+    const skyKey = `${Math.floor(minute)}:${Math.floor(t * (d.stars > 0 ? PIXEL_FPS : 2))}`
     if (this.sky.key !== skyKey) {
       this.sky.key = skyKey
       paintSky(this.sky.painted.R, minute, t)
@@ -252,9 +245,20 @@ export class OfficeScene {
     }
 
     this.dim.tint = d.ambient
-    this.reviewGlow.alpha = (reviewing ? 1 : 0.35) * (0.5 + 0.5 * d.lamp)
-    for (const lamp of this.deskLamps) lamp.alpha = d.lamp * (0.9 + 0.1 * Math.sin(t * 0.9))
-    for (const g of this.warmGlows) g.alpha = d.lamp
+    this.dim.alpha = 1 - d.stars
+    this.toneSprite.alpha = d.stars
+    this.dusk.alpha = d.stars * 0.16
+    this.beams.alpha = 1 - d.stars
+    this.ceiling.alpha = 1 - d.stars
+    this.lightSprite.alpha = d.lamp * d.lamp
+    const lightKey = `${desks.join(',')}:${meeting}:${reviewing}`
+    if (lightKey !== this.nightTone.key) {
+      this.nightTone.key = lightKey
+      paintNight(this.nightTone.painted, this.nightLights.painted, desks, meeting, reviewing)
+      this.nightTone.texture.source.update()
+      this.nightLights.texture.source.update()
+    }
+    paintNightDetails(this.fx.painted, desks, t, d.stars)
 
     if (this.beamKey === Math.floor(minute)) return
     this.beamKey = Math.floor(minute)
@@ -287,22 +291,31 @@ export class OfficeScene {
     const tick = Math.floor(t * PIXEL_FPS)
     const fx = this.fx.painted
     fx.clear()
+    let reviewing = false
+    let meeting = false
+    const activeDesks: RoleId[] = []
+    for (const { id } of STAFF) {
+      const a = this.actors[id]
+      if (!this.paused && !this.reducedMotion) stepActor(id, a, WALK_SPEED * dt * Math.max(1, this.speed * 0.75))
+      if (a.moving) continue
+      if (a.place === 'review') reviewing = true
+      if (a.place === 'meeting') meeting = true
+      if (a.place === 'desk' && DESK_GLOW[snap.staff[id].status]) activeDesks.push(id)
+    }
+    this.paintDaylight(t, activeDesks, meeting, reviewing)
     paintAmbient(fx.R, t, this.clock)
     paintOfficeDetails(fx.R, t)
     // 동작 줄이기를 해제하면 책상 동작만 재개하고 지난 출퇴근은 재생하지 않는다.
     if (this.reducedMotion) {
       if (this.ownerAction === 'arrive') this.ownerAction = 'work'
       this.ownerElapsed = this.ownerAction === 'leave' ? Infinity : 0
-    } else this.ownerElapsed += dt
+    } else if (!this.paused) this.ownerElapsed += dt
     paintOwner(fx, this.ownerImage, this.ownerAction, this.ownerElapsed)
 
-    let reviewing = false
     STAFF.forEach((s, i) => {
       const st = snap.staff[s.id]
       const a = this.actors[s.id]
-      if (!this.paused) stepActor(s.id, a, WALK_SPEED * dt * Math.max(1, this.speed * 0.75))
-      if (a.place === 'review' && !a.moving) reviewing = true
-      const sleepy = s.id === 'reviewer' && st.status === 'idle' && !a.moving
+      const sleepy = s.id === 'reviewer' && st.status === 'idle' && a.place === 'lounge' && !a.moving
 
       const larva = this.larvae[s.id]
       const pose = `${st.status}:${a.place}:${a.moving}:${tick}`
@@ -347,7 +360,7 @@ export class OfficeScene {
       paintReviewBench(this.bench.painted.R, t, reviewing)
       this.bench.texture.source.update()
     }
-    this.paintDaylight(t, reviewing)
+    paintBreak(fx.R, this.actors, snap.staff, t)
 
     const busy = snap.main.status !== 'idle'
     this.boardGlow.visible = busy

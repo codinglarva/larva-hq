@@ -25,6 +25,8 @@ interface Props {
   loadHistory?: LoadHistory
   initialWho?: RoleId
   initialProject?: string
+  guide?: boolean
+  onReplay?: () => void
   onSelect: (id: RoleId) => void
   onProject: (id: string) => void
 }
@@ -55,7 +57,7 @@ function LogSelect<T extends string>({ label, icon, value, options, onChange }: 
 export function LogView(props: Props) {
   const { live, loadHistory, snap, initialWho, initialProject } = props
   const [view, setView] = useState<(typeof VIEWS)[number]>('오늘 기록')
-  const [chosen, setFilter] = useState<JournalFilter>({ ...NO_FILTER, who: initialWho ?? 'all', project: initialProject ?? 'all' })
+  const [chosen, setFilter] = useState<JournalFilter>({ ...NO_FILTER, status: props.guide ? 'guide' : 'all', who: initialWho ?? 'all', project: initialProject ?? 'all' })
   const title = (
     <div className="page-heading">
       <h2>근무일지</h2>
@@ -83,7 +85,7 @@ interface TodayProps extends Props {
   children: ReactNode
 }
 
-function TodayLog({ snap, now, projects, live, chosen, setFilter, children, onSelect, onProject }: TodayProps) {
+function TodayLog({ snap, now, projects, live, chosen, setFilter, children, onSelect, onProject, onReplay }: TodayProps) {
   const zone = useRef<HTMLDivElement>(null)
   const ledger = useRef<HTMLOListElement>(null)
   const names = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects])
@@ -118,13 +120,16 @@ function TodayLog({ snap, now, projects, live, chosen, setFilter, children, onSe
         <section className="journal-panel" aria-label="오늘 기록">
           <div className="ledger-title">
             <h3><Icon name="calendar" size={19} />{live ? dateLabel.format(live.base) : '데모 기록'}</h3>
+            {live && <button type="button" className="reel-link" disabled={!onReplay} onClick={onReplay}>
+              <Icon name="reset" size={16} />오늘 다시보기
+            </button>}
             <span>{live ? '한국 시각' : formatClock(now) + '까지'}</span>
           </div>
           <div className="log-filters">
             <LogSelect<JournalFilter['who']> label="직원" icon="user" value={filter.who} onChange={(who) => select({ who })}
               options={[live ? ['owner', '사장님'] : ['main', '메인 세션'], ...STAFF.map((s): [RoleId, string] => [s.id, s.title])]} />
             <LogSelect<JournalFilter['status']> label="상태" icon="activity" value={filter.status} onChange={(status) => select({ status })}
-              options={[...STATUSES.map((s): [Status, string] => [s, s === 'idle' ? '세션 종료' : STATUS_META[s].label]),
+              options={[...STATUSES.filter((s) => !live || s !== 'unknown').map((s): [Status, string] => [s, s === 'idle' ? '세션 종료' : STATUS_META[s].label]),
                 ...(live ? [['guide', 'Guide 학습'] as ['guide', string]] : [])]} />
             <LogSelect label="프로젝트" icon="projects" value={filter.project} onChange={(project) => select({ project })}
               options={Array.from(names)} />
@@ -186,7 +191,7 @@ function TodayLog({ snap, now, projects, live, chosen, setFilter, children, onSe
           </section>
         )}
         <section className="work-hours">
-          <div className="panel-heading"><h2><Icon name="clock" />직원별 근무 시간</h2><span>오늘</span></div>
+          <div className="panel-heading"><h2><Icon name="clock" />직원별 근무 시간</h2><span>{live ? '오늘 · 추정' : '오늘'}</span></div>
           <ul>
             {STAFF.map((s) => {
               const { minutes, count } = summary[s.id]

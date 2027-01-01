@@ -6,7 +6,7 @@ import review from '../assets/sound/review.wav'
 import error from '../assets/sound/error.wav'
 import retry from '../assets/sound/retry.wav'
 import done from '../assets/sound/done.wav'
-import type { Cue } from '../domain/sound'
+import { cueAllowed, type Cue } from '../domain/sound'
 
 export const TRACKS = [
   { name: '창가의 오후', url: afternoon, cover: 'lo1_c08464a7f192c071db419ed1ab183ac1' },
@@ -18,6 +18,7 @@ export interface Mixer {
   track: number
   music: boolean
   effects: boolean
+  focus: boolean
   musicVolume: number
   effectsVolume: number
 }
@@ -33,6 +34,7 @@ export class OfficeAudio {
   private wanted?: string
   private cueId = 0
   private effectsOn = false
+  private focus = false
 
   constructor(private failed: (channel: 'music' | 'effects') => void, private onWaiting: (waiting: boolean) => void) {
     this.music.gain.value = 0
@@ -82,11 +84,13 @@ export class OfficeAudio {
     music.gain.setTargetAtTime(settings.musicVolume / 100, context.currentTime, 0.025)
     fx.gain.setTargetAtTime(settings.effectsVolume / 100, context.currentTime, 0.015)
     this.effectsOn = settings.effects
-    if (!settings.effects) {
+    // 집중 모드로 바꿀 때 이미 내려받고 있던 효과음도 취소한다.
+    if (!settings.effects || (settings.focus && !this.focus)) {
       this.cueId++
       this.effect?.stop()
       this.effect = undefined
     }
+    this.focus = settings.focus
     const url = settings.music ? TRACKS[settings.track].url : undefined
     if (url === this.wanted) return
     this.wanted = url
@@ -106,8 +110,9 @@ export class OfficeAudio {
   }
 
   cue(cue: Cue, preview = false) {
+    if (!this.effectsOn || !cueAllowed(cue, this.focus)) return
     // 재생 허용을 기다리던 중에 지난 알림을 나중에 몰아서 재생하지 않는다.
-    if (!this.effectsOn || document.hidden || (!preview && this.context.state !== 'running')) return
+    if (document.hidden || (!preview && this.context.state !== 'running')) return
     const id = ++this.cueId
     void this.buffer(effects[cue]).then((buf) => {
       if (this.cueId !== id || document.hidden || (!preview && this.context.state !== 'running')) return

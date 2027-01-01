@@ -5,6 +5,7 @@ import { STAFF, type RoleId } from '../assets/staff'
 import type { OwnerState } from '../data/owner'
 import { attentionRoles } from '../domain/derive'
 import type { Snapshot } from '../domain/types'
+import { RoomObjects, type Room } from './FrontDesk'
 import { OfficeScene } from '../office/OfficeScene'
 import { BUBBLE_RADIUS, bubbleOffset } from '../office/paintActors'
 import { deskPropBounds } from '../office/deskProps'
@@ -31,6 +32,7 @@ function useOfficeScale(ref: React.RefObject<HTMLElement | null>): number {
 }
 
 interface Props {
+  room?: Room
   visible: boolean
   snap: Snapshot
   preview?: { action: OwnerAction }
@@ -87,7 +89,7 @@ const SKY_PREVIEW = (() => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 })()
 
-export function OfficeView({ visible, snap, preview, owner = 'away', now, jump, speed, playing, reducedMotion, highlight, onHighlight, onSelect }: Props) {
+export function OfficeView({ room, visible, snap, preview, owner = 'away', now, jump, speed, playing, reducedMotion, highlight, onHighlight, onSelect }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<OfficeScene | null>(null)
@@ -206,6 +208,7 @@ export function OfficeView({ visible, snap, preview, owner = 'away', now, jump, 
             }}
             onMouseLeave={() => onHighlight(null)}
           />
+          {room && <RoomObjects room={room} scale={scale} />}
           {prop && (
             <span
               aria-hidden="true"
